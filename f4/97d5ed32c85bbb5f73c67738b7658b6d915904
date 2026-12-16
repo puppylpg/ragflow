@@ -1,0 +1,47 @@
+web/src/components/artifact-force-graph/graph-legend.tsx
+  s_ea32a4e18c129a::t_54cea85114f7e1 18,43,50
+web/src/interfaces/database/chat.ts
+  s_ea32a4e18c129a::t_b38ca5284f3f61 211-243,254
+web/src/components/artifact-force-graph/index.tsx
+  s_ea32a4e18c129a::t_f538f29ad21bc0 56-58,102-103,163,168-170,174
+web/src/locales/en.ts
+  s_ea32a4e18c129a::t_b59e62c021d755 1281-1283,1291-1297,1300-1308,1311-1318
+web/src/components/message-item/retrieval-trace.tsx
+  s_ea32a4e18c129a::t_7a0c9191d65d19 11,87
+web/src/locales/zh.ts
+  s_ea32a4e18c129a::t_034186c73daa94 1167-1169,1173-1192,1195-1202
+web/src/components/artifact-force-graph/node-label.ts
+  s_ea32a4e18c129a::t_8227059ef36b01 17,28-34,38,45-47,56-57
+web/src/components/artifact-force-graph/types.ts
+  s_ea32a4e18c129a::t_d55200ac729b9c 39-43
+web/src/components/message-item/retrieval-subgraph.tsx
+  s_ea32a4e18c129a::t_bee30228970220 8,16,129-131,210
+internal/agentic_rag/kg_seeds.go
+  s_0e352e409d64ac::t_b8f2e2f9a1593e 108-113,143-145,166-175,205-207
+web/src/components/artifact-force-graph/use-graph-highlight.ts
+  s_ea32a4e18c129a::t_26499601a4aa8c 25,41,90-94,113,122
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8-2612161902.154",
+  "base_commit_sha": "f497d5ed32c85bbb5f73c67738b7658b6d915904",
+  "prompts": {},
+  "sessions": {
+    "s_0e352e409d64ac": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27f71-5edc-7912-af9d-372fa9065c02",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "puppylpg <shininglhb@163.com>"
+    },
+    "s_ea32a4e18c129a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27f71-331a-7fa3-be58-2a80d1ed21b6",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "puppylpg <shininglhb@163.com>"
+    }
+  }
+}
