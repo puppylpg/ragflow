@@ -299,8 +299,14 @@ func structureGraphFromRaw(rawEntities, rawRels []map[string]any) ([]structureNo
 	}
 	var rels []structureRel
 	for _, r := range rawRels {
-		pRaw, _ := r["from"].(string)
-		cRaw, _ := r["to"].(string)
+		// Per-relation rows use source/target. Document graph blobs
+		// carry from/to instead. Never combine two partial endpoint pairs.
+		pRaw, _ := r["source"].(string)
+		cRaw, _ := r["target"].(string)
+		if pRaw == "" && cRaw == "" {
+			pRaw, _ = r["from"].(string)
+			cRaw, _ = r["to"].(string)
+		}
 		p := strings.TrimSpace(pRaw)
 		c := strings.TrimSpace(cRaw)
 		if p == "" || c == "" || p == c {
@@ -428,37 +434,35 @@ func collectChunkIDs(nodes []structureNode, capN int) []string {
 	return out
 }
 
-// sortedKeptNames returns a kept-name set as a sorted slice (map iteration is
-// randomised per process in Go, so sorting gives a stable, reproducible order).
-func sortedKeptNames(names map[string]bool) []string {
-	out := make([]string, 0, len(names))
-	for n := range names {
-		out = append(out, n)
-	}
-	sort.Strings(out)
-	return out
-}
-
-// drillKeptNodes descends from the TOC roots, keeping top-K children per level by
-// keyword relevance, and returns the kept nodes, the single-parent map and the
-// kept-name set.
-func drillKeptNodes(terms []string, nodes []structureNode, rels []structureRel) ([]structureNode, map[string]string, map[string]bool) {
+// drillKeptNodes selects the most relevant branches at each level and
+// emits their nodes in outline order with the depth of each selected node.
+func drillKeptNodes(terms []string, nodes []structureNode, rels []structureRel) ([]structureNode, map[string]int) {
 	byName, children, parents, roots := buildTocTree(nodes, rels)
 	if len(roots) == 0 {
-		return nil, nil, nil
+		return nil, nil
 	}
+	// A chapter title need not repeat a matching heading. Pass the best
+	// descendant score up its own branch before pruning the frontier.
+	scores := make(map[string]int, len(byName))
+	for name, node := range byName {
+		score := nodeRelevance(terms, name, node.desc)
+		for cur, depth := name, 0; cur != "" && depth <= structMaxDepth; cur, depth = parents[cur], depth+1 {
+			scores[cur] = max(scores[cur], score)
+		}
+	}
+	sort.Strings(roots)
 	frontier := roots
 	keptNames := map[string]bool{}
 	depth := 0
 	for len(frontier) > 0 && depth <= structMaxDepth {
 		type scored struct {
-			score float64
+			score int
 			name  string
 		}
 		var scoredList []scored
 		for _, n := range frontier {
-			if e, ok := byName[n]; ok {
-				scoredList = append(scoredList, scored{float64(nodeRelevance(terms, e.name, e.desc)), n})
+			if _, ok := byName[n]; ok && !keptNames[n] {
+				scoredList = append(scoredList, scored{scores[n], n})
 			}
 		}
 		if len(scoredList) == 0 {
@@ -467,7 +471,7 @@ func drillKeptNodes(terms []string, nodes []structureNode, rels []structureRel) 
 		sort.SliceStable(scoredList, func(i, j int) bool { return scoredList[i].score > scoredList[j].score })
 		var top []scored
 		for _, s := range scoredList {
-			if s.score >= float64(structRelevanceMin) {
+			if s.score >= structRelevanceMin {
 				top = append(top, s)
 				if len(top) >= structBranchK {
 					break
@@ -485,23 +489,29 @@ func drillKeptNodes(terms []string, nodes []structureNode, rels []structureRel) 
 		frontier = next
 		depth++
 	}
-	// Ancestors of a kept node are pulled in so a path renders root -> node.
-	for name := range keptNames {
-		cur := parents[name]
-		guard := 0
-		for cur != "" && !keptNames[cur] && guard < structMaxDepth {
-			keptNames[cur] = true
-			cur = parents[cur]
-			guard++
-		}
-	}
+
+	// Emit each selected branch together. A visited check also handles
+	// shared children and cycles in graph-shaped structures.
 	var kept []structureNode
-	for _, n := range sortedKeptNames(keptNames) {
-		if e, ok := byName[n]; ok {
-			kept = append(kept, e)
+	depthOf := map[string]int{}
+	var visit func(string, int)
+	visit = func(name string, depth int) {
+		if !keptNames[name] || depth > structMaxDepth {
+			return
+		}
+		if _, seen := depthOf[name]; seen {
+			return
+		}
+		depthOf[name] = depth
+		kept = append(kept, byName[name])
+		for _, child := range children[name] {
+			visit(child, depth+1)
 		}
 	}
-	return kept, parents, keptNames
+	for _, name := range roots {
+		visit(name, 0)
+	}
+	return kept, depthOf
 }
 
 // navTypeOr returns a node type, defaulting to "other" (a missing key reads as
@@ -558,20 +568,9 @@ func renderTocDrilldown(query string, nodes []structureNode, rels []structureRel
 	if len(terms) == 0 {
 		return renderOutline(nodes, rels)
 	}
-	kept, parents, keptNames := drillKeptNodes(terms, nodes, rels)
+	kept, depthOf := drillKeptNodes(terms, nodes, rels)
 	if len(kept) == 0 {
 		return renderOutline(nodes, rels)
-	}
-	// depth_of: node -> number of kept ancestors (rendering indentation).
-	depthOf := map[string]int{}
-	for n := range keptNames {
-		d := 0
-		cur := parents[n]
-		for cur != "" && keptNames[cur] && d < structMaxDepth {
-			d++
-			cur = parents[cur]
-		}
-		depthOf[n] = d
 	}
 	var lines []string
 	count := len(kept)

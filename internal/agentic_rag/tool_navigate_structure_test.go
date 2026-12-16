@@ -659,3 +659,29 @@ func TestNavigateStructureToolReadsOnlyTheBoundDocument(t *testing.T) {
 		t.Errorf("the bound document must still be readable, got:\n%s", out)
 	}
 }
+
+func TestNavigateStructureReadsCompiledEdgesAndFocusesMatchedBranch(t *testing.T) {
+	for _, kind := range []string{"page_index", "mind_map"} {
+		t.Run(kind, func(t *testing.T) {
+			rows := []structureRow{
+				{TemplateKind: kind, KnowledgeGraphKwd: "entity", Content: `{"name":"第二十九回"}`},
+				{TemplateKind: kind, KnowledgeGraphKwd: "entity", Content: `{"name":"施恩诉苦"}`},
+				{TemplateKind: kind, KnowledgeGraphKwd: "entity", Content: `{"name":"初到孟州"}`},
+				{TemplateKind: kind, KnowledgeGraphKwd: "relation", Content: `{"source":"第二十九回","target":"施恩诉苦","type":"include"}`},
+				{TemplateKind: kind, KnowledgeGraphKwd: "relation", Content: `{"source":"第二十九回","target":"初到孟州","type":"include"}`},
+				{TemplateKind: "graph", KnowledgeGraphKwd: "relation", Content: `{"source":"施恩诉苦","target":"武松","type":"ally"}`},
+			}
+			installFakeStructureReader(t, fakeStructureReader{byDoc: map[string][]structureRow{"d": rows}})
+			ctx, trace := WithRetrievalTrace(t.Context())
+			args, _ := json.Marshal(navigateStructureArgs{Query: "施恩", DocID: "d", Kind: kind})
+			out, err := NewNavigateStructureTool("tenant", []string{"kb"}).InvokableRun(ctx, string(args))
+			if err != nil || !strings.Contains(out, "- 第二十九回 (other)\n  - 施恩诉苦 (other)") || strings.Contains(out, "初到孟州") {
+				t.Fatalf("unexpected outline: %s %v", out, err)
+			}
+			steps := trace.Snapshot()
+			if len(steps) != 1 || steps[0].Counts["relations"] != 2 {
+				t.Fatalf("trace %+v", steps)
+			}
+		})
+	}
+}
