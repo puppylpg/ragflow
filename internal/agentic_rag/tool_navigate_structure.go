@@ -32,6 +32,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"iter"
 	"slices"
 	"sort"
 	"strings"
@@ -326,20 +327,17 @@ func queryTerms(q string) []string {
 	return slices.DeleteFunc(terms, func(s string) bool { return utf8.RuneCountInString(s) < 2 })
 }
 
-// nodeRelevance mirrors _node_relevance: how many query terms occur in a node's
-// name+description.
-func nodeRelevance(terms []string, name, desc string) int {
-	if len(terms) == 0 {
-		return 0
-	}
-	text := strings.ToLower(name + " " + desc)
-	n := 0
-	for _, t := range terms {
-		if strings.Contains(text, t) {
-			n++
+// matchingTerms keeps repeated query terms because each contributes to the
+// branch score. The trace lists a term only once.
+func (n structureNode) matchingTerms(terms []string) iter.Seq[string] {
+	return func(yield func(string) bool) {
+		text := strings.ToLower(n.name + " " + n.desc)
+		for _, t := range terms {
+			if strings.Contains(text, t) && !yield(t) {
+				return
+			}
 		}
 	}
-	return n
 }
 
 // buildTocTree mirrors _build_toc_tree: a name->node map, the parent->children
@@ -394,25 +392,6 @@ func buildTocTree(nodes []structureNode, rels []structureRel) (map[string]struct
 	return byName, children, parents, roots
 }
 
-// chunkPtrs mirrors _chunk_ptrs: a bounded, deduped comma-joined slice of an
-// item's source chunk ids (<=8, the anchors the model sees).
-func chunkPtrs(ids []string) string {
-	if len(ids) == 0 {
-		return ""
-	}
-	var seen []string
-	for _, c := range ids {
-		if c == "" || slices.Contains(seen, c) {
-			continue
-		}
-		seen = append(seen, c)
-		if len(seen) >= 8 {
-			break
-		}
-	}
-	return strings.Join(seen, ",")
-}
-
 // collectChunkIDs mirrors _collect_chunk_ids: a deduped, capped union of source
 // chunk ids across a set of nodes.
 func collectChunkIDs(nodes []structureNode, capN int) []string {
@@ -445,7 +424,10 @@ func drillKeptNodes(terms []string, nodes []structureNode, rels []structureRel) 
 	// descendant score up its own branch before pruning the frontier.
 	scores := make(map[string]int, len(byName))
 	for name, node := range byName {
-		score := nodeRelevance(terms, name, node.desc)
+		score := 0
+		for range node.matchingTerms(terms) {
+			score++
+		}
 		for cur, depth := name, 0; cur != "" && depth <= structMaxDepth; cur, depth = parents[cur], depth+1 {
 			scores[cur] = max(scores[cur], score)
 		}
@@ -524,27 +506,29 @@ func navTypeOr(t string) string {
 }
 
 // navOutlineLine renders one "- name (type): desc [chunks: c1,c2]" line.
-func navOutlineLine(indent, name, nodeType, desc string, chunks []string) string {
-	line := indent + "- " + name + " (" + navTypeOr(nodeType) + ")"
-	if desc != "" {
-		line += ": " + snippetRunes(desc, structDescSnippet)
+func navOutlineLine(node structureNode, depth int, terms []string, trace *NavigationTrace) string {
+	line := strings.Repeat("  ", depth) + "- " + node.name + " (" + navTypeOr(node.nodeType) + ")"
+	if node.desc != "" {
+		line += ": " + snippetRunes(node.desc, structDescSnippet)
 	}
-	if c := chunkPtrs(chunks); c != "" {
-		line += " [chunks: " + c + "]"
+	anchors := collectChunkIDs([]structureNode{node}, 8)
+	if len(anchors) != 0 {
+		line += " [chunks: " + strings.Join(anchors, ",") + "]"
 	}
+	trace.addItem(node, depth, terms, len(anchors))
 	return line
 }
 
 // renderOutline mirrors _render_outline: a compact flat outline of entities then
 // relations (fallback when no query terms are usable).
-func renderOutline(nodes []structureNode, rels []structureRel) string {
+func renderOutline(nodes []structureNode, rels []structureRel, trace *NavigationTrace) string {
 	var lines []string
 	capE, capR := 40, 40
 	for i, n := range nodes {
 		if i >= capE || n.name == "" {
 			continue
 		}
-		lines = append(lines, navOutlineLine("", n.name, n.nodeType, n.desc, n.sourceChunkIDs))
+		lines = append(lines, navOutlineLine(n, 0, nil, trace))
 	}
 	for i, r := range rels {
 		if i >= capR || r.from == "" || r.to == "" {
@@ -563,14 +547,25 @@ func renderOutline(nodes []structureNode, rels []structureRel) string {
 // usable query terms fall back to the flat outline, otherwise the tree is
 // descended by keyword relevance. loader, when non-nil, fetches chunk texts so
 // short snippets can be appended.
-func renderTocDrilldown(query string, nodes []structureNode, rels []structureRel, loader func(ids []string) []chunkWithText) string {
+func renderTocDrilldown(query string, nodes []structureNode, rels []structureRel, loader func(ids []string) []chunkWithText, trace *NavigationTrace) string {
 	terms := queryTerms(query)
 	if len(terms) == 0 {
-		return renderOutline(nodes, rels)
+		return renderOutline(nodes, rels, trace)
 	}
 	kept, depthOf := drillKeptNodes(terms, nodes, rels)
 	if len(kept) == 0 {
-		return renderOutline(nodes, rels)
+		return renderOutline(nodes, rels, trace)
+	}
+	var visibleTerms []string
+	if trace != nil {
+		trace.Mode = "focused"
+		// Redact before splitting. A credential split into individual words
+		// may otherwise lose the prefix that identifies it as sensitive.
+		for _, term := range queryTerms(traceText(query, 180)) {
+			if slices.Contains(terms, term) {
+				visibleTerms = append(visibleTerms, term)
+			}
+		}
 	}
 	var lines []string
 	count := len(kept)
@@ -578,12 +573,11 @@ func renderTocDrilldown(query string, nodes []structureNode, rels []structureRel
 		count = structMaxNodes
 	}
 	for _, e := range kept[:count] {
-		name := strings.TrimSpace(e.name)
-		if name == "" {
+		e.name = strings.TrimSpace(e.name)
+		if e.name == "" {
 			continue
 		}
-		indent := strings.Repeat("  ", depthOf[name])
-		lines = append(lines, navOutlineLine(indent, name, e.nodeType, e.desc, e.sourceChunkIDs))
+		lines = append(lines, navOutlineLine(e, depthOf[e.name], visibleTerms, trace))
 	}
 	if loader != nil {
 		wanted := collectChunkIDs(kept, 32)
@@ -598,7 +592,11 @@ func renderTocDrilldown(query string, nodes []structureNode, rels []structureRel
 				if text == "" {
 					continue
 				}
-				lines = append(lines, "- [chunk "+c.id+"]: "+snippetRunes(text, 300))
+				excerpt := snippetRunes(text, 300)
+				lines = append(lines, "- [chunk "+c.id+"]: "+excerpt)
+				if trace != nil {
+					trace.Excerpts = append(trace.Excerpts, traceText(excerpt, 180))
+				}
 			}
 		}
 	}
@@ -677,8 +675,10 @@ func readStructureDocCore(ctx context.Context, tenantID, query, docID, kind stri
 		return "", 0, 0, false
 	}
 	loader := func(ids []string) []chunkWithText { return structureNodeLoader(ctx, datasetIDs, docID, ids) }
-	outline := renderTocDrilldown(query, nodes, rels, loader)
-	if call := currentRetrieval(ctx); call != nil {
+	call := currentRetrieval(ctx)
+	trace := call.beginNavigation(title, len(nodes), len(rels))
+	outline := renderTocDrilldown(query, nodes, rels, loader, trace)
+	if call != nil {
 		call.count("docs", 1)
 		call.count("entities", len(nodes))
 		call.count("relations", len(rels))

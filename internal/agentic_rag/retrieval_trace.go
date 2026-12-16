@@ -39,17 +39,19 @@ type RetrievalResult struct {
 
 // RetrievalStep describes a single corpus or web lookup, not a model decision.
 type RetrievalStep struct {
-	Graph     *RetrievalGraph   `json:"graph,omitempty"`
-	Tool      string            `json:"tool"`
-	Query     string            `json:"query,omitempty"`
-	Scope     string            `json:"scope,omitempty"`
-	Neighbors *int              `json:"neighbors,omitempty"`
-	Artifacts []string          `json:"artifacts,omitempty"`
-	Status    string            `json:"status"`
-	ElapsedMS int64             `json:"elapsed_ms"`
-	Counts    map[string]int    `json:"counts,omitempty"`
-	Results   []RetrievalResult `json:"results,omitempty"`
-	Error     string            `json:"error,omitempty"`
+	Navigation []NavigationTrace `json:"navigation,omitempty"`
+	WikiPages  []WikiTracePage   `json:"wiki_pages,omitempty"`
+	Graph      *RetrievalGraph   `json:"graph,omitempty"`
+	Tool       string            `json:"tool"`
+	Query      string            `json:"query,omitempty"`
+	Scope      string            `json:"scope,omitempty"`
+	Neighbors  *int              `json:"neighbors,omitempty"`
+	Artifacts  []string          `json:"artifacts,omitempty"`
+	Status     string            `json:"status"`
+	ElapsedMS  int64             `json:"elapsed_ms"`
+	Counts     map[string]int    `json:"counts,omitempty"`
+	Results    []RetrievalResult `json:"results,omitempty"`
+	Error      string            `json:"error,omitempty"`
 }
 
 // RetrievalTrace is scoped to one turn. Parallel tools reserve their slots on
@@ -81,6 +83,12 @@ func (t *RetrievalTrace) Snapshot() []RetrievalStep {
 			continue
 		}
 		step.Graph = step.Graph.clone()
+		step.Navigation = cloneNavigation(step.Navigation)
+		step.WikiPages = slices.Clone(step.WikiPages)
+		for i := range step.WikiPages {
+			step.WikiPages[i].Sections = slices.Clone(step.WikiPages[i].Sections)
+			step.WikiPages[i].Documents = slices.Clone(step.WikiPages[i].Documents)
+		}
 		step.Counts = maps.Clone(step.Counts)
 		step.Artifacts = slices.Clone(step.Artifacts)
 		step.Results = slices.Clone(step.Results)
@@ -115,7 +123,7 @@ func startRetrieval(ctx context.Context, tool, args string) (context.Context, *r
 	switch tool {
 	case grepChunksToolName, searchBm25ChunksToolName, searchSemanticChunksToolName, searchChunksToolName,
 		listChunksToolName, graphExploreToolName, graphDocOutlineToolName, navigateTreeToolName,
-		navigateStructureToolName, metadataSearchToolName, webSearchToolName, compiledPrefetchStep:
+		navigateStructureToolName, wikiQueryToolName, metadataSearchToolName, webSearchToolName, compiledPrefetchStep:
 	default:
 		return ctx, nil
 	}
@@ -162,6 +170,9 @@ func startRetrieval(ctx context.Context, tool, args string) (context.Context, *r
 		case graphExploreToolName, graphDocOutlineToolName:
 			call.Scope = "graph"
 			call.Query = traceText(input.Query, 180)
+		case wikiQueryToolName:
+			call.Scope = "wiki"
+			call.Query = traceText(input.Query, 180)
 		case grepChunksToolName:
 			call.Query = traceText(input.Query, 180)
 		}
@@ -182,6 +193,7 @@ func (c *retrievalCall) finish(failed bool) {
 	if failed || c.Status == "error" {
 		c.Status, c.Error = "error", "tool_failed"
 		c.Results, c.Counts, c.Artifacts, c.Graph = nil, nil, nil, nil
+		c.Navigation, c.WikiPages = nil, nil
 	}
 	c.trace.mu.Lock()
 	c.trace.steps[c.index] = c.RetrievalStep

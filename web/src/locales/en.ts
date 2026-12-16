@@ -1278,6 +1278,24 @@ This auto-tagging feature enhances retrieval by adding another layer of domain-s
         neighbors_other: '{{count}} chunks on either side',
         sources: 'Returned sources',
         previews: 'Result previews',
+        documents: {
+          loaded: 'Read {{nodes}} nodes and {{edges}} edges',
+          focused_one: '{{count}} node selected',
+          focused_other: '{{count}} nodes selected',
+          overview: 'Outline only',
+          matchRule:
+            'The tool matches terms in titles and descriptions and keeps the branches that lead to those matches.',
+          overviewHint:
+            'No branch matched. The tool returned an outline. Only the first few entries are shown here.',
+          match: 'Matched',
+          linkedDocuments: 'Linked sources',
+          sources_one: '{{count}} source chunk',
+          sources_other: '{{count}} source chunks',
+          excerpts_one: 'View the passage returned with the outline',
+          excerpts_other: 'View {{count}} passages returned with the outline',
+          sections: 'Page sections',
+          untitled: 'Document {{index}}',
+        },
         graphView: {
           title: 'Retrieved subgraph',
           depth: 'Hops taken {{used}} · Limit {{max}}',
@@ -1323,6 +1341,7 @@ This auto-tagging feature enhances retrieval by adding another layer of domain-s
           graph_doc_outline: 'Read document graph',
           navigate_tree: 'Find documents by topic',
           navigate_structure: 'Explore document structure',
+          wiki_query: 'Look up wiki pages',
           grep_chunks: 'Match text',
           search_bm25_chunks: 'Keyword search',
           search_semantic_chunks: 'Semantic search',
@@ -1333,6 +1352,7 @@ This auto-tagging feature enhances retrieval by adding another layer of domain-s
         },
         sourcesByKind: {
           graphSource: 'Source text linked from graph',
+          structureSource: 'Source text linked from outline',
           auto: 'Prefer compiled claims',
           dataset_nav: 'Document navigation tree',
           timeline: 'Timeline',
@@ -1360,6 +1380,7 @@ This auto-tagging feature enhances retrieval by adding another layer of domain-s
           docs: 'Documents',
           chunks: 'Chunks',
           products: 'Compiled artifacts',
+          pages: 'Pages',
         },
       },
       decisionModel: 'Decision model',

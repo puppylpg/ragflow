@@ -8,6 +8,7 @@ import {
 import type { RetrievalStep } from '@/interfaces/database/chat';
 import { ChevronDown, Route } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { RetrievedDocuments, RetrievedWiki } from './retrieval-documents';
 import { RetrievalSubgraph } from './retrieval-subgraph';
 
 const StatusStyles = {
@@ -20,10 +21,13 @@ function StepDetails({ step, index }: { step: RetrievalStep; index: number }) {
   const { t } = useTranslation('translation', {
     keyPrefix: 'chat.retrievalTrace',
   });
-  const sourceLabel = (kind: string) =>
-    step.scope === 'graph' && kind === 'original'
-      ? t('sourcesByKind.graphSource')
-      : t(`sourcesByKind.${kind}`, { defaultValue: kind });
+  const sourceLabel = (kind: string) => {
+    if (kind === 'original') {
+      if (step.scope === 'graph') return t('sourcesByKind.graphSource');
+      if (step.navigation?.length) return t('sourcesByKind.structureSource');
+    }
+    return t(`sourcesByKind.${kind}`, { defaultValue: kind });
+  };
   const toolLabel = t(`tools.${step.tool}`, { defaultValue: step.tool });
   const scope = [
     step.scope && sourceLabel(step.scope),
@@ -79,46 +83,52 @@ function StepDetails({ step, index }: { step: RetrievalStep; index: number }) {
             ))}
           </div>
         )}
-        {metrics.length > 0 && (
+        {metrics.length > 0 && !step.navigation?.length && (
           <div className="tabular-nums text-text-secondary">
             {metrics.join(' · ')}
           </div>
         )}
         {step.graph && <RetrievalSubgraph graph={step.graph} />}
-        {!!step.results?.length && (
-          <Collapsible>
-            <CollapsibleTrigger asChild>
-              <Button
-                variant="static"
-                size="auto"
-                className="max-w-full gap-1 whitespace-normal text-xs focus-visible:ring-2 focus-visible:ring-ring [&[data-state=open]>svg]:rotate-180"
-              >
-                {t('previews')} ({step.results.length})
-                <ChevronDown className="size-3 transition-transform" />
-              </Button>
-            </CollapsibleTrigger>
-            <CollapsibleContent>
-              <ul className="mt-1 divide-y divide-border-button rounded-lg bg-bg-card px-3">
-                {step.results.map((result, i) => (
-                  <li key={i} className="space-y-1 py-2">
-                    <div className="text-xs text-text-secondary">
-                      {sourceLabel(result.kind)}
-                      {result.title && (
-                        <>
-                          {' '}
-                          · <bdi>{result.title}</bdi>
-                        </>
-                      )}
-                    </div>
-                    <div dir="auto" className="whitespace-pre-wrap">
-                      {result.text}
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </CollapsibleContent>
-          </Collapsible>
+        {!!step.navigation?.length && (
+          <RetrievedDocuments documents={step.navigation} scope={step.scope} />
         )}
+        {!!step.wiki_pages?.length && <RetrievedWiki pages={step.wiki_pages} />}
+        {!!step.results?.length &&
+          !step.navigation?.length &&
+          !step.wiki_pages?.length && (
+            <Collapsible>
+              <CollapsibleTrigger asChild>
+                <Button
+                  variant="static"
+                  size="auto"
+                  className="max-w-full gap-1 whitespace-normal text-xs focus-visible:ring-2 focus-visible:ring-ring [&[data-state=open]>svg]:rotate-180"
+                >
+                  {t('previews')} ({step.results.length})
+                  <ChevronDown className="size-3 transition-transform" />
+                </Button>
+              </CollapsibleTrigger>
+              <CollapsibleContent>
+                <ul className="mt-1 divide-y divide-border-button rounded-lg bg-bg-card px-3">
+                  {step.results.map((result, i) => (
+                    <li key={i} className="space-y-1 py-2">
+                      <div className="text-xs text-text-secondary">
+                        {sourceLabel(result.kind)}
+                        {result.title && (
+                          <>
+                            {' '}
+                            · <bdi>{result.title}</bdi>
+                          </>
+                        )}
+                      </div>
+                      <div dir="auto" className="whitespace-pre-wrap">
+                        {result.text}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </CollapsibleContent>
+            </Collapsible>
+          )}
       </div>
     </li>
   );

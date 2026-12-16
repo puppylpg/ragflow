@@ -258,7 +258,7 @@ func TestStructureChunkPointersBelongToSelectedProduct(t *testing.T) {
 			t.Fatalf("unexpected source chunks: %v", ids)
 		}
 		return []chunkWithText{{id: ids[0], text: "excerpt"}}
-	})
+	}, nil)
 	if !strings.Contains(got, "[chunk page-chunk]: excerpt") || strings.Contains(got, "tree-chunk") {
 		t.Fatalf("unexpected outline: %s", got)
 	}
@@ -326,7 +326,7 @@ func TestBuildTocTreeAndOutline(t *testing.T) {
 	if parents["Beta"] != "Alpha" {
 		t.Errorf("parents[Beta] = %q, want Alpha", parents["Beta"])
 	}
-	out := renderOutline(nodes, rels)
+	out := renderOutline(nodes, rels, nil)
 	if !strings.Contains(out, "Alpha (section)") || !strings.Contains(out, "Beta (subsection)") {
 		t.Errorf("renderOutline = %q", out)
 	}
@@ -664,7 +664,7 @@ func TestNavigateStructureReadsCompiledEdgesAndFocusesMatchedBranch(t *testing.T
 	for _, kind := range []string{"page_index", "mind_map"} {
 		t.Run(kind, func(t *testing.T) {
 			rows := []structureRow{
-				{TemplateKind: kind, KnowledgeGraphKwd: "entity", Content: `{"name":"第二十九回"}`},
+				{DocumentName: "第二十九回.txt", TemplateKind: kind, KnowledgeGraphKwd: "entity", Content: `{"name":"第二十九回"}`},
 				{TemplateKind: kind, KnowledgeGraphKwd: "entity", Content: `{"name":"施恩诉苦"}`},
 				{TemplateKind: kind, KnowledgeGraphKwd: "entity", Content: `{"name":"初到孟州"}`},
 				{TemplateKind: kind, KnowledgeGraphKwd: "relation", Content: `{"source":"第二十九回","target":"施恩诉苦","type":"include"}`},
@@ -679,8 +679,17 @@ func TestNavigateStructureReadsCompiledEdgesAndFocusesMatchedBranch(t *testing.T
 				t.Fatalf("unexpected outline: %s %v", out, err)
 			}
 			steps := trace.Snapshot()
-			if len(steps) != 1 || steps[0].Counts["relations"] != 2 {
+			if len(steps) != 1 || steps[0].Counts["relations"] != 2 || len(steps[0].Navigation) != 1 {
 				t.Fatalf("trace %+v", steps)
+			}
+			doc := steps[0].Navigation[0]
+			if doc.Document != "第二十九回.txt" || doc.Mode != "focused" || doc.Nodes != 3 || doc.Relations != 2 || len(doc.Items) != 2 {
+				t.Fatalf("unexpected navigation: %+v", doc)
+			}
+			root, child := doc.Items[0], doc.Items[1]
+			if root.Name != "第二十九回" || root.Depth != 0 || len(root.Matched) != 0 ||
+				child.Parent != root.Name || child.Name != "施恩诉苦" || child.Depth != 1 || strings.Join(child.Matched, ",") != "施恩" {
+				t.Fatalf("unexpected branch: %+v", doc.Items)
 			}
 		})
 	}

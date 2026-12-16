@@ -102,6 +102,7 @@ func toolRegistry() map[string]toolFactory {
 		// query-focused TOC the model feeds to list_chunks. Registered always; a
 		// template that omits it never offers it to the model.
 		"navigate_structure": func(t string, d []string) tool.BaseTool { return NewNavigateStructureTool(t, d) },
+		wikiQueryToolName:    func(_ string, d []string) tool.BaseTool { return newWikiQueryTool(d) },
 	}
 }
 

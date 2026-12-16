@@ -241,6 +241,31 @@ export interface RetrievalGraph {
   paths?: string[][];
 }
 
+export interface RetrievedStructure {
+  document: string;
+  mode: 'focused' | 'overview';
+  nodes: number;
+  relations: number;
+  items: {
+    name: string;
+    parent?: string;
+    depth: number;
+    description?: string;
+    sources: number;
+    matched?: string[];
+  }[];
+  excerpts?: string[];
+}
+
+export interface RetrievedWikiPage {
+  title: string;
+  slug: string;
+  sections?: string[];
+  documents?: string[];
+  excerpt: string;
+  sources: number;
+}
+
 export interface RetrievalStep {
   tool: string;
   query?: string;
@@ -252,6 +277,8 @@ export interface RetrievalStep {
   counts?: Record<string, number>;
   results?: { kind: string; title?: string; text: string }[];
   graph?: RetrievalGraph;
+  navigation?: RetrievedStructure[];
+  wiki_pages?: RetrievedWikiPage[];
 }
 
 export interface IAnswer {

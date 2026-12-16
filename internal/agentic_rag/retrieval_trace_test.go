@@ -64,6 +64,33 @@ func TestRetrievalTraceParallelCallsPublishInStartOrder(t *testing.T) {
 	}
 }
 
+func TestRetrievalTraceDetachesCompiledDetailsAndDiscardsFailures(t *testing.T) {
+	ctx, trace := WithRetrievalTrace(t.Context())
+	_, wiki := startRetrieval(ctx, wikiQueryToolName, `{"query":"老管营","intent":"private"}`)
+	wiki.WikiPages = []WikiTracePage{{Sections: []string{"身份与立场"}, Documents: []string{"第二十九回"}}}
+	wiki.finish(false)
+	_, nav := startRetrieval(ctx, navigateStructureToolName, `{"kind":"mindmap","query":"景阳冈"}`)
+	nav.Navigation = []NavigationTrace{{
+		Items: []NavigationItem{{Matched: []string{"景阳冈"}}}, Excerpts: []string{"三碗不过冈"},
+	}}
+	nav.finish(false)
+	_, failed := startRetrieval(ctx, wikiQueryToolName, "{}")
+	failed.WikiPages, failed.Navigation = wiki.WikiPages, nav.Navigation
+	failed.finish(true)
+	steps := trace.Snapshot()
+	if len(steps) != 3 || steps[0].Scope != "wiki" || steps[0].Query != "老管营" ||
+		steps[2].Status != "error" || steps[2].WikiPages != nil || steps[2].Navigation != nil {
+		t.Fatalf("unexpected trace: %+v", steps)
+	}
+	steps[0].WikiPages[0].Sections[0] = "changed"
+	steps[0].WikiPages[0].Documents[0] = "changed"
+	steps[1].Navigation[0].Items[0].Matched[0] = "changed"
+	steps[1].Navigation[0].Excerpts[0] = "changed"
+	if value := mustJSONString(t, trace.Snapshot()); strings.Contains(value, "changed") || strings.Contains(value, "private") {
+		t.Fatal("compiled details contained private arguments or mutable snapshot data")
+	}
+}
+
 func TestRetrievalTraceBoundedRedactedAndSeparateFromThoughts(t *testing.T) {
 	ctx, trace := WithRetrievalTrace(t.Context())
 	for _, name := range []string{thinkToolName, todoWriteToolName, runJavascriptToolName, "custom"} {
