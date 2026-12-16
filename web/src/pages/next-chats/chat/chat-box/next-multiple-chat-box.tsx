@@ -293,6 +293,9 @@ const ChatCard = forwardRef(function ChatCard(
                   derivedMessages.length - 1 === i
                 }
                 item={message}
+                showRetrievalTrace={
+                  currentDialog.prompt_config?.quote !== false
+                }
                 nickname={userInfo.nickname}
                 avatar={userInfo.avatar}
                 avatarDialog={currentDialog.icon}

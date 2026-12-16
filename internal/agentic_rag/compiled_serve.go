@@ -298,6 +298,10 @@ func tryFormatLocateCompiled(ctx context.Context, tool, query string, hits []sni
 		}
 	}
 	mode := compiledServeMode()
+	call := currentRetrieval(ctx)
+	if call != nil {
+		call.count("hits", len(hits))
+	}
 	var b strings.Builder
 	b.WriteString(fmt.Sprintf("<search_results count=\"%d\" query=\"%s\">\n",
 		len(hits), xmlEscape(query)))
@@ -324,6 +328,7 @@ func tryFormatLocateCompiled(ctx context.Context, tool, query string, hits []sni
 	}
 	b.WriteString(fmt.Sprintf("<compiled_products count=\"%d\">\n", len(products)))
 	for _, p := range products {
+		call.product(p)
 		text := compileProductText(p)
 		refAttr := ""
 		if n, _ := reg.ServeText(p.id, text); n >= 0 {
@@ -489,6 +494,7 @@ func tryFormatChunksCompiled(ctx context.Context, docID string, chunks []runtime
 		}
 	}
 	reg := evidenceRegistryFrom(ctx)
+	call := currentRetrieval(ctx)
 	var b strings.Builder
 	b.WriteString(fmt.Sprintf("<chunks doc_id=\"%s\" fetched=\"%d\"%s>\n",
 		xmlEscape(docID), len(chunks), anchorMeta))
@@ -502,6 +508,7 @@ func tryFormatChunksCompiled(ctx context.Context, docID string, chunks []runtime
 			xmlEscape(c.DatasetID), xmlEscape(c.DocumentName)))
 		if prods := byChunk[c.ID]; len(prods) > 0 {
 			for _, p := range prods {
+				call.product(p)
 				text := compileProductText(p)
 				refAttr := ""
 				if n, _ := reg.ServeText(p.id, text); n >= 0 {
@@ -515,6 +522,11 @@ func tryFormatChunksCompiled(ctx context.Context, docID string, chunks []runtime
 			}
 		} else {
 			// No derivative for this chunk: fall back to the raw body.
+			if call != nil {
+				call.count("chunks", 1)
+				call.artifact("original")
+				call.preview("original", c.DocumentName, c.Content)
+			}
 			b.WriteString(fmt.Sprintf("<content>%s</content>\n", xmlEscape(c.Content)))
 		}
 		b.WriteString("</chunk>\n")

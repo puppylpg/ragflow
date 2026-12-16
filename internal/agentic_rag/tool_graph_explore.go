@@ -192,6 +192,7 @@ func renderKgExplore(ctx context.Context, query string, result KgExploreResult) 
 	if len(passages) > graphExploreMaxPassages {
 		passages = passages[:graphExploreMaxPassages]
 	}
+	currentRetrieval(ctx).graph(entities, relations, passages)
 
 	var b strings.Builder
 	b.WriteString(fmt.Sprintf(

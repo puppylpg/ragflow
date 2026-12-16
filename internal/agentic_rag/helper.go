@@ -85,7 +85,13 @@ func toolErrorXML(tool, severity, msg string, attrs ...[2]string) string {
 // model-readable <tool_error> result (the loop continues) while the
 // operator still gets a warn-level log line with the full error.
 func guardedToolRun(ctx context.Context, tool string, run func(context.Context, string) (string, error), args string) (string, error) {
+	ctx, call := startRetrieval(ctx, tool, args)
 	res, err := run(ctx, args)
+	if call != nil {
+		// A failed semantic lookup can deliberately return a model-readable
+		// error with nil Go error. Partial failures still carry usable hits.
+		call.finish(err != nil || strings.HasPrefix(res, toolErrorMarker+` tool="`+tool+`" severity="error"`))
+	}
 	if err == nil {
 		return res, nil
 	}
@@ -547,6 +553,10 @@ func formatLocateResultsXML(ctx context.Context, tool, query string, hits []snip
 	// records exactly what went in front of the model (silent unless the logger
 	// runs at debug level).
 	logServedChunks(ctx, tool, query, hits)
+	call := currentRetrieval(ctx)
+	if call != nil {
+		call.count("hits", len(hits))
+	}
 	// The passages in front of the model are stamped with their [ID:n] handle as
 	// they are served, so a citation names a number the model actually saw.
 	reg := evidenceRegistryFrom(ctx)
@@ -605,6 +615,14 @@ func formatLocateResultsXML(ctx context.Context, tool, query string, hits []snip
 			utf8.RuneCountInString(c.Content), refAttr, truncatedAttr, matchAttr, sourceAttr, repeatAttr,
 		))
 		if h.snippet != "" && !repeat {
+			if call != nil {
+				if h.web {
+					call.preview("web", c.DocumentName, h.snippet)
+				} else {
+					call.artifact("original")
+					call.preview("original", c.DocumentName, h.snippet)
+				}
+			}
 			b.WriteString(fmt.Sprintf("<match_snippet>%s</match_snippet>\n", xmlEscape(h.snippet)))
 		}
 		b.WriteString("</chunk>\n")
@@ -714,6 +732,10 @@ func formatChunksXML(ctx context.Context, docID string, chunks []runtime.Retriev
 // judge - a page that has already been decided must be shown whole, so the
 // filter has no business shortening it.
 func renderChunksXML(ctx context.Context, docID string, chunks []runtime.RetrievalChunk, anchorMeta, notice string) string {
+	call := currentRetrieval(ctx)
+	if call != nil {
+		call.count("chunks", len(chunks))
+	}
 	// Deep-read passages are citable too: stamp the same [ID:n] handle the locate
 	// tools use, so a fact read from the full text can be cited.
 	reg := evidenceRegistryFrom(ctx)
@@ -746,6 +768,10 @@ func renderChunksXML(ctx context.Context, docID string, chunks []runtime.Retriev
 			xmlEscape(c.ID), xmlEscape(c.DocumentID), c.PageNum, c.ChunkIndex,
 			xmlEscape(c.DatasetID), xmlEscape(c.DocumentName), refAttr, repeatAttr))
 		if c.Content != "" && !repeat {
+			if call != nil {
+				call.artifact("original")
+				call.preview("original", c.DocumentName, c.Content)
+			}
 			b.WriteString(fmt.Sprintf("<content>%s</content>\n", xmlEscape(c.Content)))
 		}
 		b.WriteString("</chunk>\n")

@@ -278,6 +278,10 @@ func (s *ChatPipelineService) agenticRag(
 		toolErrors := map[string]int{}
 
 		var reasoning strings.Builder
+		var trace *agentic_rag.RetrievalTrace
+		if quote && runCtx.Value(nativeChatTraceKey{}) == true {
+			runCtx, trace = agentic_rag.WithRetrievalTrace(runCtx)
+		}
 		onDelta, closeThinking := newAgenticOnDelta(emitResult, &reasoning)
 		final, runErr := agentic_rag.Run(runCtx, agentic_rag.Input{
 			Model:           model,
@@ -310,7 +314,7 @@ func (s *ChatPipelineService) agenticRag(
 				zap.Any("tool_errors", toolErrors),
 				zap.String("error", runErr.Error()),
 			}, usageFields...)...)
-			emitResult(AsyncChatResult{Answer: fmt.Sprintf("**ERROR**: %s", runtime.MarkdownSafeErrorText(runErr)), Final: true})
+			emitResult(AsyncChatResult{Answer: fmt.Sprintf("**ERROR**: %s", runtime.MarkdownSafeErrorText(runErr)), Final: true, RetrievalTrace: trace.Snapshot()})
 			return
 		}
 		common.InfoCtx(ctx, "agentic turn done", append([]zap.Field{
@@ -349,6 +353,7 @@ func (s *ChatPipelineService) agenticRag(
 		emitResult(AsyncChatResult{
 			Answer:                answer,
 			Reference:             reference,
+			RetrievalTrace:        trace.Snapshot(),
 			Final:                 true,
 			AnswerIsAuthoritative: true,
 			Usage: &TurnUsage{

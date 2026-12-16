@@ -8,7 +8,7 @@ import {
 import { useGetChatSearchParams } from '@/hooks/use-chat-request';
 import { IMessage } from '@/interfaces/database/chat';
 import api from '@/utils/api';
-import { trim } from 'lodash';
+import { omit, trim } from 'lodash';
 import { useCallback, useEffect } from 'react';
 import { useParams } from 'react-router';
 import { v4 as uuid } from 'uuid';
@@ -79,7 +79,7 @@ export function useSendSingleMessage({
               ? messages
               : (derivedMessages ?? [])),
             message,
-          ],
+          ].map((turn) => omit(turn, 'retrieval_trace')),
           reasoning: Number(enableThinking),
           internet: enableInternet,
           ...params,
@@ -93,7 +93,6 @@ export function useSendSingleMessage({
       if (res && (res?.response.status !== 200 || res?.data?.code !== 0)) {
         // cancel loading
         setValue(message.content);
-        console.info('removeLatestMessage111');
         removeLatestMessage();
       }
     },

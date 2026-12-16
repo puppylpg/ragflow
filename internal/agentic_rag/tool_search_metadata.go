@@ -157,6 +157,9 @@ func (m *MetadataSearchTool) invokableRun(ctx context.Context, argumentsInJSON s
 	}
 	svc := getMetadataService()
 	if svc == nil {
+		if call := currentRetrieval(ctx); call != nil {
+			call.Status = "error"
+		}
 		return metadataSearchResult([]string{}, nil,
 			"search_metadata is unavailable in this deployment (no metadata resolver is wired). Use search_chunks / grep_chunks / list_chunks.")
 	}
@@ -187,6 +190,9 @@ func (m *MetadataSearchTool) invokableRun(ctx context.Context, argumentsInJSON s
 	if !ok {
 		metas, ferr := svc.GetFlattedMetaByKBs(ctx, kbIDs)
 		if ferr != nil || metas == nil {
+			if call := currentRetrieval(ctx); call != nil {
+				call.Status = "error"
+			}
 			return metadataSearchResult([]string{}, nil,
 				"The document-metadata index could not be read (infrastructure failure — NOT a statement about the dataset). Fall back to search_chunks / grep_chunks / list_chunks.")
 		}
@@ -201,6 +207,9 @@ func (m *MetadataSearchTool) invokableRun(ctx context.Context, argumentsInJSON s
 			"No documents match the given metadata conditions. Loosen or change the filters, or use search_chunks / grep_chunks for unfiltered search.")
 	}
 	docs := metadataContextDocs(ctx, svc, kbIDs, docIDs, known)
+	if call := currentRetrieval(ctx); call != nil {
+		call.count("docs", len(docIDs))
+	}
 	return metadataSearchResult(docIDs, docs, "")
 }
 

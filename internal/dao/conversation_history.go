@@ -301,7 +301,8 @@ func marshalMessage(fields entity.ConversationMessageFields, options Conversatio
 	}
 	for key, include := range map[string]bool{
 		"reference": options.IncludeReference, "prompt": options.IncludePrompt,
-		"usage": options.IncludeUsage, "elapsed_ms": options.IncludeElapsedMs,
+		"retrieval_trace": options.IncludeReference,
+		"usage":           options.IncludeUsage, "elapsed_ms": options.IncludeElapsedMs,
 	} {
 		if !include {
 			delete(metadata, key)

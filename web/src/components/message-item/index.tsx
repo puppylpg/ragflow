@@ -36,6 +36,7 @@ import SvgIcon from '../svg-icon';
 import { useTheme } from '../theme-provider';
 import { AssistantGroupButton, UserGroupButton } from './group-button';
 import styles from './index.module.less';
+import { RetrievalTrace } from './retrieval-trace';
 import { TurnUsage } from './turn-usage';
 
 interface IProps extends Partial<IRemoveMessageById>, IRegenerateMessage {
@@ -52,6 +53,7 @@ interface IProps extends Partial<IRemoveMessageById>, IRegenerateMessage {
   index: number;
   showLikeButton?: boolean;
   showLoudspeaker?: boolean;
+  showRetrievalTrace?: boolean;
   isLast?: boolean;
 }
 
@@ -69,6 +71,7 @@ const MessageItem = ({
   regenerateMessage,
   showLikeButton = true,
   showLoudspeaker = true,
+  showRetrievalTrace = false,
   visibleAvatar = true,
   nickname,
   isLast = false,
@@ -78,8 +81,8 @@ const MessageItem = ({
   const isUser = item.role === MessageType.User;
 
   const uploadedFiles = useMemo(() => {
-    return item?.files ?? [];
-  }, [item?.files]);
+    return item.files ?? [];
+  }, [item.files]);
 
   const documentDownloadInfos = useMemo(
     () => item.downloads ?? [],
@@ -175,6 +178,9 @@ const MessageItem = ({
                     clickDocumentButton={clickDocumentButton}
                     disableMath={isUser}
                   ></MarkdownContent>
+                )}
+                {isAssistant && showRetrievalTrace && (
+                  <RetrievalTrace steps={item.retrieval_trace} />
                 )}
                 {/* What the turn cost. Under the answer, and only for the turn
                     that reported it — see TurnUsage. */}

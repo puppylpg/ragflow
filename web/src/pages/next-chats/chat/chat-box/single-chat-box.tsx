@@ -108,6 +108,10 @@ export function SingleChatBox({ conversation }: IProps) {
               avatar={userInfo.avatar}
               avatarDialog={currentDialog.icon}
               item={message}
+              showRetrievalTrace={
+                !isReadOnlyConversation &&
+                currentDialog.prompt_config?.quote !== false
+              }
               reference={messageReferences.get(message) ?? EmptyReference}
               clickDocumentButton={clickDocumentButton}
               index={i}

@@ -24,6 +24,7 @@ import (
 	"fmt"
 	"math"
 
+	"ragflow/internal/agentic_rag"
 	"ragflow/internal/common"
 	"ragflow/internal/engine"
 	"ragflow/internal/permission"
@@ -171,7 +172,7 @@ func (s *ChatSessionService) ListChatSessions(ctx context.Context, chatID, sessi
 	filtered := make([]*ChatSessionPayload, 0, len(accessible))
 	for _, session := range sessions {
 		if allowedIDs[session.ID] {
-			filtered = append(filtered, s.buildSessionPayload(session, nil, false, options...))
+			filtered = append(filtered, s.buildSessionPayload(ctx, session, nil, false, options...))
 		}
 	}
 
@@ -213,7 +214,7 @@ func (s *ChatSessionService) GetSession(ctx context.Context, chatID, sessionID s
 		return nil, common.CodeServerError, err
 	}
 
-	return s.buildSessionPayload(session, dialog, true, options...), common.CodeSuccess, nil
+	return s.buildSessionPayload(ctx, session, dialog, true, options...), common.CodeSuccess, nil
 }
 
 // CreateSession create a session in a dialog
@@ -276,7 +277,7 @@ func (s *ChatSessionService) CreateSession(ctx context.Context, chatID string, r
 	if err != nil {
 		return nil, common.CodeDataError, fmt.Errorf("fail to create a session: %w", err)
 	}
-	return s.buildSessionPayload(session, nil, false), common.CodeSuccess, nil
+	return s.buildSessionPayload(ctx, session, nil, false), common.CodeSuccess, nil
 }
 
 // DeleteSessions delete a session in a dialog
@@ -525,7 +526,7 @@ func (s *ChatSessionService) UpdateSession(ctx context.Context, chatID, sessionI
 		return nil, common.CodeServerError, err
 	}
 
-	return s.buildSessionPayload(session, nil, false), common.CodeSuccess, nil
+	return s.buildSessionPayload(ctx, session, nil, false), common.CodeSuccess, nil
 }
 
 func (s *ChatSessionService) DeleteSessionMessage(ctx context.Context, chatID, sessionID, msgID string) (*ChatSessionPayload, common.ErrorCode, error) {
@@ -587,7 +588,7 @@ func (s *ChatSessionService) DeleteSessionMessage(ctx context.Context, chatID, s
 	}
 	session.Message = messageRaw
 
-	return s.buildSessionPayload(session, nil, false), common.CodeSuccess, nil
+	return s.buildSessionPayload(ctx, session, nil, false), common.CodeSuccess, nil
 }
 
 func (s *ChatSessionService) UpdateMessageFeedback(ctx context.Context, chatID, sessionID, msgID string, req map[string]interface{}) (*ChatSessionPayload, common.ErrorCode, error) {
@@ -699,7 +700,7 @@ func (s *ChatSessionService) UpdateMessageFeedback(ctx context.Context, chatID, 
 		}
 	}
 
-	return s.buildSessionPayload(session, nil, false), common.CodeSuccess, nil
+	return s.buildSessionPayload(ctx, session, nil, false), common.CodeSuccess, nil
 }
 
 const (
@@ -994,7 +995,21 @@ func sessionHistoryOptions(options ...dao.ConversationHistoryOptions) dao.Conver
 	return result
 }
 
-func (s *ChatSessionService) buildSessionPayload(session *entity.ChatSession, dialog *entity.Chat, includeAvatar bool, options ...dao.ConversationHistoryOptions) *ChatSessionPayload {
+// A trace may contain previews that were not cited. Only collect or replay it
+// for the owner of the chat and, if present, the conversation.
+type nativeChatTraceKey struct{}
+
+func ownsNativeChat(ctx context.Context, session *entity.ChatSession, dialog *entity.Chat) bool {
+	userID := permission.UserIDFromContext(ctx)
+	if userID == "" || dialog == nil || dialog.UserID != userID {
+		return false
+	}
+	// Model comparison runs on the same chat without storing a session.
+	return session == nil || (session.Source == entity.ChatSessionSourceNormal &&
+		session.UserID != nil && *session.UserID == userID)
+}
+
+func (s *ChatSessionService) buildSessionPayload(ctx context.Context, session *entity.ChatSession, dialog *entity.Chat, includeAvatar bool, options ...dao.ConversationHistoryOptions) *ChatSessionPayload {
 	var avatar *string
 	if includeAvatar {
 		value := ""
@@ -1005,8 +1020,12 @@ func (s *ChatSessionService) buildSessionPayload(session *entity.ChatSession, di
 	}
 
 	historyOptions := sessionHistoryOptions(options...)
+	showTrace := historyOptions.IncludeReference && ownsNativeChat(ctx, session, dialog) && quoteEnabled(nil, dialog.PromptConfig)
 	messages := parseMessages(session.Message)
 	for _, message := range messages {
+		if !showTrace || message["role"] != "assistant" {
+			delete(message, "retrieval_trace")
+		}
 		if !historyOptions.IncludePrompt {
 			delete(message, "prompt")
 		}
@@ -1212,6 +1231,9 @@ func (s *ChatSessionService) ChatCompletions(
 			ctx = common.WithSessionID(ctx, sessionID)
 		}
 
+		if ownsNativeChat(ctx, session, dialog) {
+			ctx = context.WithValue(ctx, nativeChatTraceKey{}, true)
+		}
 		if storeHistoryMessages {
 			session = s.appendSessionMessage(session, requestMsg, receivedAt)
 			requestMsg = s.filterSystemAndLeadingAssistant(session)
@@ -1341,7 +1363,7 @@ func (s *ChatSessionService) ChatCompletions(
 						if result.Prompt != "" {
 							message["prompt"] = result.Prompt
 						}
-						attachTurnCost(message, result)
+						attachTurnDetails(message, result)
 					}
 					saveCtx, saveCancel := context.WithTimeout(context.Background(), 5*time.Second)
 					s.updateSessionMessages(saveCtx, session, messages, reference)
@@ -1356,6 +1378,7 @@ func (s *ChatSessionService) ChatCompletions(
 				if result.Final {
 					if strings.Contains(result.Answer, "**ERROR**") {
 						ans := s.structureAnswer(session, result.Answer, messageID, sessionID, reference)
+						attachTurnDetails(ans, result)
 						if chatID != "" {
 							ans["chat_id"] = chatID
 						}
@@ -1373,7 +1396,7 @@ func (s *ChatSessionService) ChatCompletions(
 					// answer alone.
 					s.compactSessionAssistant(session, result.Answer, messageID)
 					finalLegacyAnswer = s.structureAnswer(session, result.Answer, messageID, sessionID, reference)
-					attachTurnCost(finalLegacyAnswer, result)
+					attachTurnDetails(finalLegacyAnswer, result)
 					continue
 				}
 				if result.StartToThink {
@@ -1422,6 +1445,7 @@ func (s *ChatSessionService) ChatCompletions(
 					s.compactSessionAssistant(session, result.Answer, messageID)
 					if strings.Contains(result.Answer, "**ERROR**") {
 						ans := s.structureAnswer(session, result.Answer, messageID, sessionID, reference)
+						attachTurnDetails(ans, result)
 						if chatID != "" {
 							ans["chat_id"] = chatID
 						}
@@ -1476,7 +1500,7 @@ func (s *ChatSessionService) ChatCompletions(
 							ans["elapsed_seconds"] = result.ElapsedSeconds
 						}
 						ans["final"] = true
-						attachTurnCost(ans, result)
+						attachTurnDetails(ans, result)
 						if chatID != "" {
 							ans["chat_id"] = chatID
 						}
@@ -1594,8 +1618,7 @@ func accumulateNonStreamAnswer(resultChan <-chan AsyncChatResult) map[string]int
 	var audioBinary interface{}
 	var prompt string
 	var createdAt float64
-	var usage *TurnUsage
-	var elapsedMs float64
+	var finalResult AsyncChatResult
 	var elapsedSeconds float64
 	var toolCallCounts map[string]int
 	var toolCallErrors map[string]int
@@ -1616,8 +1639,7 @@ func accumulateNonStreamAnswer(resultChan <-chan AsyncChatResult) map[string]int
 			audioBinary = result.AudioBinary
 			prompt = result.Prompt
 			createdAt = result.CreatedAt
-			usage = result.Usage
-			elapsedMs = result.ElapsedMs
+			finalResult = result
 			elapsedSeconds = result.ElapsedSeconds
 			toolCallCounts = result.ToolCallCounts
 			toolCallErrors = result.ToolCallErrors
@@ -1648,14 +1670,7 @@ func accumulateNonStreamAnswer(resultChan <-chan AsyncChatResult) map[string]int
 	if createdAt != 0 {
 		ans["created_at"] = createdAt
 	}
-	// The SSE final event carries the turn's cost; the non-stream reply has to
-	// carry it too, or a caller comparing runs has no way to read it at all.
-	if usage != nil {
-		ans["usage"] = usage
-	}
-	if elapsedMs > 0 {
-		ans["elapsed_ms"] = elapsedMs
-	}
+	attachTurnDetails(ans, finalResult)
 	// Retrieval accounting for benchmark clients (agentic runs only). Omitted
 	// when empty so a classic pipeline response keeps its historical shape.
 	if len(toolCallCounts) > 0 {
@@ -1697,6 +1712,20 @@ func accumulateNonStreamAnswer(resultChan <-chan AsyncChatResult) map[string]int
 	return ans
 }
 
+// Only carry conversational fields into model context. Apply the same rule
+// to client-supplied history and to previous turns read from the database.
+func messageForChatPipeline(msg map[string]interface{}) map[string]interface{} {
+	message := make(map[string]interface{}, len(msg))
+	for key, value := range msg {
+		switch key {
+		case "prompt", "usage", "elapsed_ms", "reference", "retrieval_trace":
+			continue
+		}
+		message[key] = value
+	}
+	return message
+}
+
 // normalizeCompletionMessages uses the full payload only for non-storing model tests.
 func (s *ChatSessionService) normalizeCompletionMessages(
 	messages []map[string]interface{}, question string, files []interface{}, storeHistoryMessages bool,
@@ -1725,14 +1754,7 @@ func (s *ChatSessionService) normalizeCompletionMessages(
 	}
 	requestMsg = make([]map[string]interface{}, 0, len(messages))
 	for _, msg := range messages {
-		message := make(map[string]interface{}, len(msg))
-		for key, value := range msg {
-			if key == "prompt" || key == "usage" || key == "elapsed_ms" || key == "reference" {
-				continue
-			}
-			message[key] = value
-		}
-		requestMsg = append(requestMsg, message)
+		requestMsg = append(requestMsg, messageForChatPipeline(msg))
 	}
 	message := requestMsg[len(requestMsg)-1]
 	messageID, _ = message["id"].(string)
@@ -1903,14 +1925,7 @@ func (s *ChatSessionService) filterSystemAndLeadingAssistant(session *entity.Cha
 		if role == "assistant" && len(result) == 0 {
 			continue
 		}
-		message := make(map[string]interface{}, len(msg))
-		for key, value := range msg {
-			if key == "prompt" || key == "usage" || key == "elapsed_ms" || key == "reference" {
-				continue
-			}
-			message[key] = value
-		}
-		result = append(result, message)
+		result = append(result, messageForChatPipeline(msg))
 	}
 	return result
 }
@@ -2088,8 +2103,9 @@ type sseAnswerChunk struct {
 	// What the turn cost. Only the final event carries it: a delta is partial
 	// and would need merging, and a zero total would render as "0 tokens",
 	// which reads as a measurement rather than an absence.
-	Usage     *TurnUsage `json:"usage,omitempty"`
-	ElapsedMs float64    `json:"elapsed_ms,omitempty"`
+	Usage          *TurnUsage                  `json:"usage,omitempty"`
+	ElapsedMs      float64                     `json:"elapsed_ms,omitempty"`
+	RetrievalTrace []agentic_rag.RetrievalStep `json:"retrieval_trace,omitempty"`
 	// Agentic turn accounting (modes 5 and 8). The final DeltaResult carries
 	// these, but this struct is hand-written: a field the producer sets and
 	// this does not copy is silently dropped from the STREAM, even though the
@@ -2245,6 +2261,7 @@ func sseMarshalChunk(ans map[string]interface{}, chatID string) string {
 	if v, ok := ans["elapsed_seconds"].(float64); ok {
 		chunk.ElapsedSeconds = v
 	}
+	chunk.RetrievalTrace, _ = ans["retrieval_trace"].([]agentic_rag.RetrievalStep)
 	chunk.ToolCallCounts, _ = ans["tool_call_counts"].(map[string]int)
 	chunk.ToolCallErrors, _ = ans["tool_call_errors"].(map[string]int)
 	chunk.ToolErrorSamples = ans["tool_error_samples"]
@@ -2265,13 +2282,8 @@ func sseMarshalChunk(ans map[string]interface{}, chatID string) string {
 	return marshalJSONWithSpaces(wrapper)
 }
 
-// attachTurnCost copies a turn's cost onto an SSE payload.
-//
-// The payload is assembled field by field rather than marshalled from
-// AsyncChatResult, so a field added to the result does not reach the wire on its
-// own — it has to be copied here. Only the final event carries it; the deltas
-// are partial and would each need merging.
-func attachTurnCost(payload map[string]interface{}, result AsyncChatResult) {
+// attachTurnDetails keeps streaming, non-streaming and persisted answers in sync.
+func attachTurnDetails(payload map[string]interface{}, result AsyncChatResult) {
 	if payload == nil {
 		return
 	}
@@ -2280,6 +2292,9 @@ func attachTurnCost(payload map[string]interface{}, result AsyncChatResult) {
 	}
 	if result.ElapsedMs > 0 {
 		payload["elapsed_ms"] = result.ElapsedMs
+	}
+	if len(result.RetrievalTrace) > 0 {
+		payload["retrieval_trace"] = result.RetrievalTrace
 	}
 }
 
@@ -2387,7 +2402,7 @@ func (s *ChatSessionService) structureAnswerWithConv(session *entity.ChatSession
 	if prompt, _ := ans["prompt"].(string); prompt != "" {
 		messages[len(messages)-1]["prompt"] = prompt
 	}
-	for _, key := range []string{"usage", "elapsed_ms"} {
+	for _, key := range []string{"usage", "elapsed_ms", "retrieval_trace"} {
 		if value, ok := ans[key]; ok {
 			messages[len(messages)-1][key] = value
 		}

@@ -71,6 +71,7 @@ const (
 
 // KgEntity is one entity row of the compiled graph.
 type KgEntity struct {
+	compileKind    string
 	Name           string
 	Type           string
 	Description    string
@@ -84,6 +85,7 @@ type KgEntity struct {
 
 // KgRelation is one relation (edge) row of the compiled graph.
 type KgRelation struct {
+	compileKind    string
 	ID             string
 	From           string
 	To             string
@@ -437,6 +439,7 @@ func (a *KgAdapter) kgSearchRaw(ctx context.Context, kbID string, docs []string,
 		IndexNames: IndexNamesFor(ctx, []string{kbID}),
 		KbIDs:      []string{kbID},
 		SelectFields: []string{
+			"compile_kwd", "compilation_template_kind_kwd",
 			"id", "content_with_weight", "source_chunk_ids", "doc_id", "docnm_kwd",
 			"name_kwd", "mention_count_int", "from_entity_kwd", "to_entity_kwd",
 		},
@@ -604,6 +607,7 @@ func kgParseEntity(row map[string]interface{}) (KgEntity, bool) {
 		return KgEntity{}, false
 	}
 	e := KgEntity{
+		compileKind:    enginetypes.CompilationKind(row),
 		Name:           name,
 		Type:           kgStrOr(payload["type"], "other"),
 		Description:    kgStrOr(payload["description"], ""),
@@ -641,6 +645,7 @@ func kgParseRelation(row map[string]interface{}) (KgRelation, bool) {
 		}
 	}
 	return KgRelation{
+		compileKind:    enginetypes.CompilationKind(row),
 		ID:             kgStr(row["id"]),
 		From:           from,
 		To:             to,
@@ -891,6 +896,7 @@ func kgParseGraphRow(row map[string]interface{}) ([]KgEntity, []KgRelation) {
 			continue
 		}
 		entities = append(entities, KgEntity{
+			compileKind:    enginetypes.CompilationKind(row),
 			Name:           name,
 			Type:           kgStrOr(e.Type, "other"),
 			Description:    e.Description,
@@ -906,7 +912,8 @@ func kgParseGraphRow(row map[string]interface{}) ([]KgEntity, []KgRelation) {
 			continue
 		}
 		relations = append(relations, KgRelation{
-			From: from, To: to, Type: kgStrOr(r.Type, "other"), DocID: docID,
+			compileKind: enginetypes.CompilationKind(row),
+			From:        from, To: to, Type: kgStrOr(r.Type, "other"), DocID: docID,
 		})
 	}
 	return entities, relations

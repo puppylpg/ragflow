@@ -298,7 +298,7 @@ func readCompiledClaimsByChunk(ctx context.Context, tenantID string, datasetIDs,
 		IndexNames: IndexNamesFor(ctx, datasetIDs),
 		KbIDs:      datasetIDs,
 		SelectFields: []string{
-			"content_with_weight", "source_chunk_ids", "entity_type_kwd", "compile_kwd", "doc_id",
+			"content_with_weight", "source_chunk_ids", "entity_type_kwd", "compile_kwd", "compilation_template_kind_kwd", "doc_id",
 		},
 		Filter:             filter,
 		Limit:              limit,
@@ -517,7 +517,7 @@ func searchClaimsForQuestion(ctx context.Context, tenantID string, datasetIDs, d
 			IndexNames: indexNames,
 			KbIDs:      group.KBIDs,
 			SelectFields: []string{
-				"content_with_weight", "source_chunk_ids", "entity_type_kwd", "compile_kwd", "doc_id",
+				"content_with_weight", "source_chunk_ids", "entity_type_kwd", "compile_kwd", "compilation_template_kind_kwd", "doc_id",
 			},
 			Filter:             filter,
 			Limit:              limit,
@@ -633,6 +633,8 @@ func prefetchCompiledEvidence(ctx context.Context, tenantID string, datasetIDs [
 		return compiledPrefetch{}
 	}
 
+	ctx, call := startRetrieval(ctx, compiledPrefetchStep, question)
+	defer call.finish(false)
 	chunks := compiledAnchorSearch(ctx, tenantID, datasetIDs, docScope, question, compiledAnchorTopN)
 	chunkIDs := make([]string, 0, len(chunks))
 	for _, c := range chunks {
@@ -663,6 +665,7 @@ func prefetchCompiledEvidence(ctx context.Context, tenantID string, datasetIDs [
 		return pf
 	}
 	claims, hasClaims := compiledClaimsForChunks(ctx, tenantID, datasetIDs, chunkIDs, question)
+	call.claims(claims)
 	pf := compiledPrefetch{chunks: chunkIDs, claims: claims}
 	if len(claims) == 0 {
 		common.InfoCtx(ctx, "agentic_rag: compiled prefetch found no claims for the searched chunks",
@@ -865,6 +868,7 @@ func compiledEvidenceNotice(ctx context.Context, tool, query string, hits []snip
 	for _, c := range claims {
 		lines = append(lines, xmlEscape(claimCompactLine(ctx, c)))
 	}
+	currentRetrieval(ctx).claims(claims)
 	common.InfoCtx(ctx, "agentic_rag: compiled evidence attached to tool result",
 		zap.String("tool", tool),
 		zap.Int("hits", len(hits)),
@@ -974,6 +978,7 @@ func compiledEvidenceGate(ctx context.Context, chunkIDs []string) (string, []str
 			covered = append(covered, id)
 		}
 	}
+	currentRetrieval(ctx).claims(claims)
 	common.InfoCtx(ctx, "agentic_rag: compiled evidence gated a raw read",
 		zap.Strings("chunks", chunkIDs),
 		zap.Int("claims", len(claims)),
@@ -1018,7 +1023,8 @@ const (
 // to list_chunks when it needs the surrounding passage. docID names the document
 // the claim was compiled from, which is what makes document diversity checkable.
 type claimHit struct {
-	docID string
+	compileKind string
+	docID       string
 	// chunkID is the chunk this claim is ATTRIBUTED to: the source chunk the
 	// caller matched it by, which is not necessarily sourceChunkIDs[0] — a claim
 	// compiled from a multi-chunk passage names several. Rendering and citation
@@ -1059,6 +1065,7 @@ func parseClaimHit(row map[string]interface{}) (claimHit, bool) {
 		docID = ""
 	}
 	return claimHit{
+		compileKind:    enginetypes.CompilationKind(row),
 		docID:          docID,
 		chunkID:        ids[0],
 		sourceChunkIDs: ids,

@@ -198,6 +198,7 @@ func renderKgDocOutline(ctx context.Context, docIDs []string, result KgExploreRe
 	if len(passages) > graphDocOutlineMaxPassages {
 		passages = passages[:graphDocOutlineMaxPassages]
 	}
+	currentRetrieval(ctx).graph(result.Entities, result.Relations, passages)
 
 	var b strings.Builder
 	b.WriteString(fmt.Sprintf("<kg_doc_outline docs=\"%d\" entities=\"%d\" relations=\"%d\" passages=\"%d\">\n",

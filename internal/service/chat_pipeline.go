@@ -132,6 +132,8 @@ type AsyncChatResult struct {
 	// final chunk so a client can show what the answer cost. Usage (the token
 	// accounting) is declared once further down, as *TurnUsage.
 	ElapsedMs float64 `json:"elapsed_ms,omitempty"`
+	// Only the native Chat client receives a trace, on the final answer.
+	RetrievalTrace []agentic_rag.RetrievalStep `json:"retrieval_trace,omitempty"`
 	// Internal-only: set when Answer is the run's authoritative full text —
 	// <think> stretch included, citation handles already compacted against the
 	// shipped reference — so the session writer must persist it instead of the

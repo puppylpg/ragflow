@@ -200,6 +200,9 @@ func (g *NavigateTreeTool) invokableRun(ctx context.Context, argumentsInJSON str
 	}
 	if !anyTree {
 		if anyError != nil {
+			if call := currentRetrieval(ctx); call != nil {
+				call.Status = "error"
+			}
 			// A backend failure is an INFRASTRUCTURE error, not a dataset
 			// verdict: no read succeeded, so "no structure" would be drawn from
 			// zero evidence.
@@ -220,6 +223,15 @@ func (g *NavigateTreeTool) invokableRun(ctx context.Context, argumentsInJSON str
 
 	if len(ordered) > navTreeMaxDocs {
 		ordered = ordered[:navTreeMaxDocs]
+	}
+	if call := currentRetrieval(ctx); call != nil {
+		call.count("docs", len(ordered))
+		if len(ordered) > 0 {
+			call.artifact("dataset_nav")
+		}
+		for _, doc := range ordered {
+			call.preview("document", "", doc[1])
+		}
 	}
 	// Per-call INFO: the tool-usage gate (kg_tool_calls) is read off the server
 	// log, so a graph tool that routed documents without leaving a line here

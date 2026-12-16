@@ -147,12 +147,31 @@ describe('useSendMessage regenerateMessage', () => {
       useChatStreamStore.getState().applyAnswer('conversation-id', {
         id: 'regenerated-id',
         answer: 'Regenerated answer',
+        retrieval_trace: [
+          {
+            tool: 'list_chunks',
+            status: 'ok',
+            elapsed_ms: 4,
+            scope: 'original',
+            neighbors: 2,
+          },
+        ],
       });
       stream.finish();
       await Promise.resolve();
     });
 
     expect(result.current.messages).toHaveLength(4);
+    expect(result.current.messages[1].retrieval_trace).toBeUndefined();
+    expect(result.current.messages[3].retrieval_trace).toEqual([
+      {
+        tool: 'list_chunks',
+        status: 'ok',
+        elapsed_ms: 4,
+        scope: 'original',
+        neighbors: 2,
+      },
+    ]);
     expect(mockScrollTo).toHaveBeenCalledTimes(2);
     expect(mockScrollTo).toHaveBeenNthCalledWith(2, { top: 1600 });
   });

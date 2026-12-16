@@ -4,6 +4,7 @@ import { ChatSessionSource, MessageType } from '@/constants/chat';
 import { SingleChatBox } from './single-chat-box';
 
 const mockHydrateFromServer = jest.fn();
+let mockQuote = true;
 const mockUseGetChatSearchParams = jest.fn();
 const mockNextMessageInput = jest.fn<null, [props: Record<string, unknown>]>(
   () => null,
@@ -46,7 +47,9 @@ jest.mock('@/components/pdf-drawer/hooks', () => ({
   }),
 }));
 jest.mock('@/hooks/use-chat-request', () => ({
-  useFetchChat: () => ({ data: { icon: '' } }),
+  useFetchChat: () => ({
+    data: { icon: '', prompt_config: { quote: mockQuote } },
+  }),
   useGetChatSearchParams: () => mockUseGetChatSearchParams(),
 }));
 jest.mock('@/hooks/use-user-setting-request', () => ({
@@ -113,10 +116,27 @@ function buildConversation(id: string, source = ChatSessionSource.Normal) {
 
 describe('SingleChatBox conversation hydration', () => {
   beforeEach(() => {
+    mockQuote = true;
     mockHydrateFromServer.mockClear();
     mockUseGetChatSearchParams.mockReset();
     mockNextMessageInput.mockClear();
     mockMessageItem.mockClear();
+  });
+
+  it('hides cached traces when citations are disabled', () => {
+    const conversation = buildConversation('current-conversation');
+    mockUseGetChatSearchParams.mockReturnValue({
+      conversationId: conversation.id,
+    });
+    const view = render(<SingleChatBox conversation={conversation} />);
+    expect(mockMessageItem.mock.calls.at(-1)?.[0].showRetrievalTrace).toBe(
+      true,
+    );
+    mockQuote = false;
+    view.rerender(<SingleChatBox conversation={conversation} />);
+    expect(mockMessageItem.mock.calls.at(-1)?.[0].showRetrievalTrace).toBe(
+      false,
+    );
   });
 
   it('ignores stale messages while the URL points to a new conversation', () => {
@@ -189,6 +209,7 @@ describe('SingleChatBox conversation hydration', () => {
         regenerateMessage: expectedAction,
         removeMessageById: expectedAction,
         showLikeButton: expectedActions,
+        showRetrievalTrace: expectedActions,
       });
     },
   );

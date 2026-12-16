@@ -166,6 +166,7 @@ export interface Message {
   downloads?: IDocumentDownloadInfo[];
   usage?: ITurnUsage;
   elapsed_ms?: number;
+  retrieval_trace?: RetrievalStep[];
 }
 
 export interface IReferenceChunk {
@@ -207,6 +208,18 @@ export interface ITurnUsage {
   total_tokens: number;
 }
 
+export interface RetrievalStep {
+  tool: string;
+  query?: string;
+  scope?: string;
+  neighbors?: number;
+  artifacts?: string[];
+  status: 'ok' | 'empty' | 'error';
+  elapsed_ms: number;
+  counts?: Record<string, number>;
+  results?: { kind: string; title?: string; text: string }[];
+}
+
 export interface IAnswer {
   answer: string;
   attachment?: IAttachment;
@@ -221,6 +234,7 @@ export interface IAnswer {
   /** Present when the final response reports token usage. */
   usage?: ITurnUsage;
   elapsed_ms?: number;
+  retrieval_trace?: RetrievalStep[];
 }
 
 export interface Docagg {

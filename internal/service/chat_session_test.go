@@ -11,6 +11,7 @@ import (
 	"sync"
 	"testing"
 
+	"ragflow/internal/agentic_rag"
 	"ragflow/internal/common"
 	"ragflow/internal/dao"
 	"ragflow/internal/engine"
@@ -348,16 +349,20 @@ func TestChatCompletionsPersistsAnswerDetailsForHistory(t *testing.T) {
 			t.Run(fmt.Sprintf("%s/cost=%t", mode.name, withCost), func(t *testing.T) {
 				store := newFakeSessionStore()
 				store.sessions["session-1"] = &entity.ChatSession{
-					ID: "session-1", DialogID: "chat-1", UserID: strPtr("user-1"),
-					Message: json.RawMessage(`[{"role":"assistant","content":"Welcome"},{"role":"user","content":"old question","id":"old"},{"role":"assistant","content":"old answer","id":"old","prompt":"old prompt","usage":{"prompt_tokens":1,"completion_tokens":2,"total_tokens":3},"elapsed_ms":123,"reference":{"chunks":[{"id":"old-chunk"}]}}]`),
+					ID: "session-1", DialogID: "chat-1", UserID: strPtr("user-1"), Source: entity.ChatSessionSourceNormal,
+					Message: json.RawMessage(`[{"role":"assistant","content":"Welcome"},{"role":"user","content":"old question","id":"old"},{"role":"assistant","content":"old answer","id":"old","prompt":"old prompt","usage":{"prompt_tokens":1,"completion_tokens":2,"total_tokens":3},"elapsed_ms":123,"reference":{"chunks":[{"id":"old-chunk"}]},"retrieval_trace":[{"tool":"grep_chunks"}]}]`),
 				}
-				store.dialogs["chat-1"] = &entity.Chat{ID: "chat-1", TenantID: "user-1", LLMID: "chat@factory"}
+				store.dialogs["chat-1"] = &entity.Chat{ID: "chat-1", UserID: "user-1", TenantID: "user-1", LLMID: "chat@factory"}
 				store.dialogExists["user-1|chat-1"] = true
 				final := AsyncChatResult{Answer: "new answer", Prompt: "system prompt", Reference: map[string]interface{}{"chunks": []interface{}{map[string]interface{}{"id": "new-chunk"}}}, Final: true}
 				if mode.agentic {
 					final.Answer = "<think>agent reasoning</think>new answer"
 					final.Prompt = ""
 					final.AnswerIsAuthoritative = true
+					final.RetrievalTrace = []agentic_rag.RetrievalStep{
+						{Tool: "graph_explore", Query: "施恩", Status: "empty"},
+						{Tool: "grep_chunks", Status: "ok", Results: []agentic_rag.RetrievalResult{{Kind: "original", Text: "结为弟兄"}}},
+					}
 				}
 				if withCost {
 					final.Usage = &TurnUsage{PromptTokens: 896, CompletionTokens: 71, TotalTokens: 967}
@@ -368,14 +373,32 @@ func TestChatCompletionsPersistsAnswerDetailsForHistory(t *testing.T) {
 				)}
 				svc := &ChatSessionService{chatSessionDAO: store, permissionChecker: store, pipeline: pipeline}
 				streamChan := make(chan string, 8)
-				if _, err := svc.ChatCompletions(permission.WithIdentity(t.Context(), "user-1", permission.TenantIDFromContext(t.Context())), "chat-1", "session-1", nil, "new question", nil, "", nil, nil, mode.legacy, mode.stream, streamChan); err != nil {
+				reply, err := svc.ChatCompletions(permission.WithIdentity(t.Context(), "user-1", permission.TenantIDFromContext(t.Context())), "chat-1", "session-1", nil, "new question", nil, "", nil, nil, mode.legacy, mode.stream, streamChan)
+				if err != nil {
 					t.Fatal(err)
+				}
+				if mode.stream {
+					close(streamChan)
+					var events []map[string]interface{}
+					for frame := range streamChan {
+						var wrapper sseWrapper
+						if err := json.Unmarshal([]byte(strings.TrimSpace(strings.TrimPrefix(frame, "data:"))), &wrapper); err != nil {
+							t.Fatal(err)
+						}
+						if data, ok := wrapper.Data.(map[string]interface{}); ok {
+							events = append(events, data)
+						}
+					}
+					if len(events) != 2 || events[0]["retrieval_trace"] != nil {
+						t.Fatalf("unexpected stream payloads: %v", events)
+					}
+					reply = events[1]
 				}
 				if len(pipeline.messages) != 3 || pipeline.messages[1]["content"] != "old answer" {
 					t.Fatalf("unexpected LLM history: %v", pipeline.messages)
 				}
 				for _, message := range pipeline.messages {
-					for _, key := range []string{"prompt", "usage", "elapsed_ms", "reference"} {
+					for _, key := range []string{"prompt", "usage", "elapsed_ms", "reference", "retrieval_trace"} {
 						if _, ok := message[key]; ok {
 							t.Fatalf("LLM history contains %s: %v", key, message)
 						}
@@ -389,6 +412,19 @@ func TestChatCompletionsPersistsAnswerDetailsForHistory(t *testing.T) {
 					t.Fatalf("old answer details changed: %v", payload.Messages[2])
 				}
 				answer := payload.Messages[len(payload.Messages)-1]
+				for _, message := range []map[string]interface{}{reply, answer} {
+					trace, ok := message["retrieval_trace"]
+					if ok != mode.agentic {
+						t.Fatalf("unexpected trace presence: %v", message)
+					}
+					if ok {
+						raw, err := json.Marshal(trace)
+						var got []agentic_rag.RetrievalStep
+						if err != nil || json.Unmarshal(raw, &got) != nil || !reflect.DeepEqual(got, final.RetrievalTrace) {
+							t.Fatalf("trace changed: %s, want %+v", raw, final.RetrievalTrace)
+						}
+					}
+				}
 				if answer["content"] != final.Answer {
 					t.Fatalf("missing stored answer details: %v", answer)
 				}
@@ -431,9 +467,40 @@ func TestChatCompletionsPersistsAnswerDetailsForHistory(t *testing.T) {
 	}
 }
 
+func TestChatRetrievalTraceVisibility(t *testing.T) {
+	ctx := permission.WithIdentity(t.Context(), "owner", "team")
+	svc := &ChatSessionService{}
+	for _, tc := range []struct {
+		name, chatOwner, sessionOwner    string
+		source                           entity.ChatSessionSource
+		includeReference, quote, visible bool
+	}{
+		{"normal", "owner", "owner", entity.ChatSessionSourceNormal, true, true, true},
+		{"no details", "owner", "owner", entity.ChatSessionSourceNormal, false, true, false},
+		{"citations disabled", "owner", "owner", entity.ChatSessionSourceNormal, true, false, false},
+		{"someone else's session", "owner", "other", entity.ChatSessionSourceNormal, true, true, false},
+		{"someone else's chat", "other", "owner", entity.ChatSessionSourceNormal, true, true, false},
+		{"embedded", "owner", "owner", entity.ChatSessionSourceEmbedWeb, true, true, false},
+		{"channel", "owner", "owner", entity.ChatSessionSourceChatChannel, true, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			session := &entity.ChatSession{
+				UserID:  &tc.sessionOwner,
+				Source:  tc.source,
+				Message: json.RawMessage(`[{"role":"user","retrieval_trace":[{}]},{"role":"assistant","retrieval_trace":[{"tool":"graph_explore"}]}]`),
+			}
+			dialog := &entity.Chat{UserID: tc.chatOwner, PromptConfig: entity.JSONMap{"quote": tc.quote}}
+			payload := svc.buildSessionPayload(ctx, session, dialog, true, dao.ConversationHistoryOptions{IncludeReference: tc.includeReference})
+			if _, ok := payload.Messages[1]["retrieval_trace"]; ok != tc.visible || payload.Messages[0]["retrieval_trace"] != nil {
+				t.Fatalf("unexpected retrieval trace visibility: %v", payload.Messages)
+			}
+		})
+	}
+}
+
 func TestNormalizeCompletionMessagesExcludesAnswerDetails(t *testing.T) {
 	messages := []map[string]interface{}{
-		{"role": "assistant", "content": "answer", "prompt": "system prompt", "usage": map[string]int{"total_tokens": 3}, "elapsed_ms": 123.0, "reference": map[string]interface{}{"chunks": []interface{}{}}},
+		{"role": "assistant", "content": "answer", "prompt": "system prompt", "usage": map[string]int{"total_tokens": 3}, "elapsed_ms": 123.0, "reference": map[string]interface{}{"chunks": []interface{}{}}, "retrieval_trace": []interface{}{}},
 		{"role": "user", "content": "question", "id": "turn-1"},
 	}
 	svc := &ChatSessionService{}
@@ -1517,7 +1584,7 @@ func TestParseMessages_LegacyWrappedObject(t *testing.T) {
 
 func TestBuildSessionPayload_EmptyCollectionsEncodeAsEmptyArrays(t *testing.T) {
 	svc := &ChatSessionService{}
-	payload := svc.buildSessionPayload(&entity.ChatSession{
+	payload := svc.buildSessionPayload(t.Context(), &entity.ChatSession{
 		ID:       "session-1",
 		DialogID: "chat-1",
 		Message:  nil,

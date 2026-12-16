@@ -234,7 +234,7 @@ func TestExtractJSONHandlesEscapedQuotes(t *testing.T) {
 
 func TestParseCompiledStructureMergesGraphBlob(t *testing.T) {
 	row := graphRow()
-	entities, relations := parseCompiledStructure([]structureRow{row}, nil)
+	entities, relations, _ := parseCompiledStructure([]structureRow{row}, nil)
 	if len(entities) != 2 || len(relations) != 1 {
 		t.Fatalf("parsed entities=%d relations=%d, want 2/1", len(entities), len(relations))
 	}
@@ -248,17 +248,17 @@ func TestParseCompiledStructureMergesGraphBlob(t *testing.T) {
 // rowKind normalizes that row shape to "timeline" (and a plain string compare
 // would drop every row before parsing).
 func TestParseCompiledStructureNormalizesRequestedKind(t *testing.T) {
-	entities, relations := parseCompiledStructure([]structureRow{graphRow()}, []string{"graph"})
+	entities, relations, _ := parseCompiledStructure([]structureRow{graphRow()}, []string{"graph"})
 	if len(entities) != 2 || len(relations) != 1 {
 		t.Fatalf("kind=graph must not filter out the graph row: entities=%d relations=%d", len(entities), len(relations))
 	}
-	if entities, relations := parseCompiledStructure([]structureRow{graphRow()}, []string{"mind_map"}); len(entities) != 0 || len(relations) != 0 {
+	if entities, relations, _ := parseCompiledStructure([]structureRow{graphRow()}, []string{"mind_map"}); len(entities) != 0 || len(relations) != 0 {
 		t.Fatalf("an unrelated kind must still filter the row out: %d/%d", len(entities), len(relations))
 	}
 }
 
 func TestStructureGraphFromRawBuildsNodesAndRels(t *testing.T) {
-	entities, relations := parseCompiledStructure([]structureRow{graphRow()}, nil)
+	entities, relations, _ := parseCompiledStructure([]structureRow{graphRow()}, nil)
 	nodes, rels := structureGraphFromRaw(entities, relations)
 	if len(nodes) != 2 || len(rels) != 1 {
 		t.Fatalf("nodes=%d rels=%d, want 2/1", len(nodes), len(rels))
@@ -272,7 +272,7 @@ func TestStructureGraphFromRawBuildsNodesAndRels(t *testing.T) {
 }
 
 func TestBuildTocTreeAndOutline(t *testing.T) {
-	entities, relations := parseCompiledStructure([]structureRow{graphRow()}, nil)
+	entities, relations, _ := parseCompiledStructure([]structureRow{graphRow()}, nil)
 	nodes, rels := structureGraphFromRaw(entities, relations)
 	byName, children, parents, roots := buildTocTree(nodes, rels)
 	if len(roots) != 1 || roots[0] != "Alpha" {

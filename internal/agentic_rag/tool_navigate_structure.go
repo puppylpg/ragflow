@@ -164,6 +164,7 @@ type chunkWithText struct {
 // structureRow is one compiled-structure row: the doc-store fields the structure
 // reader reads.
 type structureRow struct {
+	DocumentName      string
 	TemplateKind      string
 	KnowledgeGraphKwd string
 	Content           string
@@ -204,7 +205,7 @@ func (engineStructureReader) ReadStructure(ctx context.Context, tenantID, kbID, 
 	req := &enginetypes.SearchRequest{
 		IndexNames:         IndexNamesFor(ctx, []string{kbID}),
 		KbIDs:              []string{kbID},
-		SelectFields:       []string{"content_with_weight", "compilation_template_kind_kwd", "type_kwd", "knowledge_graph_kwd"},
+		SelectFields:       []string{"content_with_weight", "docnm_kwd", "compile_kwd", "compilation_template_kind_kwd", "type_kwd", "knowledge_graph_kwd"},
 		Filter:             map[string]interface{}{"doc_id": []string{docID}, "knowledge_graph_kwd": shapeKwds},
 		Limit:              3000,
 		IncludeUnavailable: true,
@@ -220,7 +221,8 @@ func (engineStructureReader) ReadStructure(ctx context.Context, tenantID, kbID, 
 			kg, _ = row["knowledge_graph_kwd"].(string)
 		}
 		sr := structureRow{
-			TemplateKind:      fmt.Sprint(row["compilation_template_kind_kwd"]),
+			DocumentName:      common.FirstEngineString(row["docnm_kwd"]),
+			TemplateKind:      enginetypes.CompilationKind(row),
 			KnowledgeGraphKwd: kg,
 			Content:           fmt.Sprint(row["content_with_weight"]),
 		}
@@ -283,7 +285,7 @@ func rowKind(row structureRow) string {
 
 // parseCompiledStructure merges the two row shapes (graph blob / per-entity /
 // per-relation) into entities / relations, mirroring _query in navigation.py.
-func parseCompiledStructure(rows []structureRow, kinds []string) ([]map[string]any, []map[string]any) {
+func parseCompiledStructure(rows []structureRow, kinds []string) ([]map[string]any, []map[string]any, []string) {
 	want := map[string]bool{}
 	for _, k := range kinds {
 		if k != "" {
@@ -294,6 +296,7 @@ func parseCompiledStructure(rows []structureRow, kinds []string) ([]map[string]a
 		}
 	}
 	var entities, relations []map[string]any
+	var sources []string
 	for _, row := range rows {
 		kind := rowKind(row)
 		if len(want) > 0 && !want[kind] {
@@ -303,6 +306,7 @@ func parseCompiledStructure(rows []structureRow, kinds []string) ([]map[string]a
 		if !ok {
 			continue
 		}
+		before := len(entities) + len(relations)
 		switch row.KnowledgeGraphKwd {
 		case "graph":
 			entities = append(entities, objectList(graph["entities"])...)
@@ -312,8 +316,12 @@ func parseCompiledStructure(rows []structureRow, kinds []string) ([]map[string]a
 		case "relation":
 			relations = append(relations, graph)
 		}
+		// A row's graph/entity/relation shape does not identify the compiler.
+		if len(entities)+len(relations) > before && row.TemplateKind != "" {
+			sources = append(sources, row.TemplateKind)
+		}
 	}
-	return entities, relations
+	return entities, relations, sources
 }
 
 // structureGraphFromRaw maps what parseCompiledStructure returns onto the typed
@@ -727,6 +735,8 @@ func readStructureDocCore(ctx context.Context, tenantID, query, docID string, ki
 
 	var nodes []structureNode
 	var rels []structureRel
+	var title string
+	var artifacts []string
 	read := false
 	for _, kbID := range datasetIDs {
 		rows, err := reader.ReadStructure(ctx, tenantID, kbID, docID)
@@ -739,8 +749,14 @@ func readStructureDocCore(ctx context.Context, tenantID, query, docID string, ki
 			continue
 		}
 		read = true
-		entities, relations := parseCompiledStructure(rows, kindList)
+		entities, relations, sources := parseCompiledStructure(rows, kindList)
 		es, rs := structureGraphFromRaw(entities, relations)
+		if len(es)+len(rs) > 0 {
+			artifacts = append(artifacts, sources...)
+			if title == "" {
+				title = rows[0].DocumentName
+			}
+		}
 		nodes = append(nodes, es...)
 		rels = append(rels, rs...)
 	}
@@ -748,7 +764,20 @@ func readStructureDocCore(ctx context.Context, tenantID, query, docID string, ki
 		return "", 0, 0, false
 	}
 	loader := func(ids []string) []chunkWithText { return structureNodeLoader(ctx, datasetIDs, ids) }
-	return renderTocDrilldown(query, nodes, rels, loader), len(nodes), len(rels), true
+	outline := renderTocDrilldown(query, nodes, rels, loader)
+	if call := currentRetrieval(ctx); call != nil {
+		call.count("docs", 1)
+		call.count("entities", len(nodes))
+		call.count("relations", len(rels))
+		for _, source := range artifacts {
+			call.artifact(source)
+		}
+		if len(call.Artifacts) == 0 {
+			call.artifact("catalog")
+		}
+		call.outline(title, outline)
+	}
+	return outline, len(nodes), len(rels), true
 }
 
 // structureNodeLoader fetches chunk texts by id for the drill-down snippet pass.
@@ -778,21 +807,26 @@ func structureNodeLoader(ctx context.Context, datasetIDs, ids []string) []chunkW
 	return out
 }
 
-// structureKindsFor maps a navigate_structure kind string to the compiled-kinds
-// set to read, mirroring navigation.py _structure_kinds_for. Defaults to catalog.
-func structureKindsFor(kind string) map[string]bool {
-	k := strings.TrimSpace(strings.ToLower(kind))
-	if k == "" {
-		k = "catalog"
-	}
-	switch k {
+func structureScope(kind string) string {
+	switch strings.TrimSpace(strings.ToLower(kind)) {
 	case "mindmap", "mind_map", "concept":
+		return "mindmap"
+	case "graph", "kg", "entity", "ontology":
+		return "graph"
+	default:
+		return "catalog"
+	}
+}
+
+func structureKindsFor(kind string) map[string]bool {
+	switch structureScope(kind) {
+	case "mindmap":
 		out := make(map[string]bool, len(mindmapKinds))
 		for kk := range mindmapKinds {
 			out[kk] = true
 		}
 		return out
-	case "graph", "kg", "entity", "ontology":
+	case "graph":
 		return map[string]bool{"graph": true, "ontology": true, "entity": true, "raptor": true}
 	default:
 		out := make(map[string]bool, len(catalogKinds))

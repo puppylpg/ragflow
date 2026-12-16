@@ -65,6 +65,26 @@ func TestFlattenMessageRoundTrip(t *testing.T) {
 	}
 }
 
+func TestRetrievalTraceFollowsReferenceVisibility(t *testing.T) {
+	fields, err := flattenMessage(json.RawMessage(`{"role":"assistant","retrieval_trace":[{"tool":"grep_chunks","query":"施恩"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, include := range []bool{false, true} {
+		raw, err := marshalMessage(fields, ConversationHistoryOptions{IncludeReference: include})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var msg map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &msg); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := msg["retrieval_trace"]; ok != include {
+			t.Fatalf("include_reference=%v, got %s", include, raw)
+		}
+	}
+}
+
 func TestFlattenedMessagePersistence(t *testing.T) {
 	for _, table := range []string{conversationMessageTable, apiConversationMessageTable} {
 		t.Run(table, func(t *testing.T) {
