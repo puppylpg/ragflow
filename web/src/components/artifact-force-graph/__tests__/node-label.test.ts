@@ -54,3 +54,23 @@ it('uses the primary text token over a canvas-colored outline', () => {
   expect(ctx.fillStyle).toBe('rgb(22 22 24)');
   expect(ctx.strokeStyle).toBe('rgb(246 246 247)');
 });
+
+it('keeps compact graph labels readable and skips overlapping labels within a frame', () => {
+  const { ctx, calls } = createContext();
+  ctx.measureText = () => ({ width: 20 }) as TextMetrics;
+  const bounds: import('../node-label').LabelBounds[] = [];
+  for (const [x, name] of [
+    [1, 'Seed'],
+    [4, 'Overlap'],
+    [50, 'Neighbor'],
+  ] as const) {
+    renderNodeLabel({ x, y: 0, name } as never, ctx, 2, 12, bounds);
+  }
+  expect(ctx.font).toBe('6px Sans-Serif');
+  expect(calls.map(([text]) => text)).toEqual([
+    'Seed',
+    'Seed',
+    'Neighbor',
+    'Neighbor',
+  ]);
+});

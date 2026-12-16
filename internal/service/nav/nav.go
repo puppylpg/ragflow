@@ -118,14 +118,15 @@ type NavService interface {
 	// clusters from the dataset navigation tree.
 	RemoveDoc(ctx context.Context, tenantID, kbID, docID string) error
 
-	// Search runs query KNN over nav rows and returns the routed doc ids.
+	// Search ranks documents in a single compilation kind for agent tools.
+	// An empty kind is the generic nav-doc/cluster search.
 	//
 	// docScope restricts the result to the given documents (nil/empty = the whole
 	// dataset), mirroring search_dataset_nav's doc_scope: a nav_doc leaf matches
 	// on its doc_id, a nav_cluster row on coverage (doc_ids_kwd), and a cluster's
 	// returned coverage is trimmed to the scope so no out-of-scope document
 	// surfaces under a cluster that merely overlaps it.
-	Search(ctx context.Context, tenantID, kbID, query string, embd []float32, docScope []string, topK int) ([]NavHit, error)
+	Search(ctx context.Context, tenantID, kbID, query, compileKind string, embd []float32, docScope []string, topK int) ([]NavHit, error)
 	// EncodeQueryVector embeds one search query with the tenant's default
 	// embedding model and returns it in the engine's float64 form.
 	//

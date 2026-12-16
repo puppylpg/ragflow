@@ -42,7 +42,7 @@ func (f *recordingNavService) RemoveDoc(_ context.Context, _, _, docID string) e
 	return nil
 }
 
-func (f *recordingNavService) Search(context.Context, string, string, string, []float32, []string, int) ([]nav.NavHit, error) {
+func (f *recordingNavService) Search(context.Context, string, string, string, string, []float32, []string, int) ([]nav.NavHit, error) {
 	return nil, nil
 }
 

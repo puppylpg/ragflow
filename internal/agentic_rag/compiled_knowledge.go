@@ -27,19 +27,8 @@ import (
 	enginetypes "ragflow/internal/engine/types"
 )
 
-// compiledKnowledgeToolNames are the tools that only make sense on a corpus that
-// has produced knowledge-compilation products (a knowledge graph, a per-document
-// panorama). They are INJECTED, never declared in a template's tool list: Run
-// adds them only when the bound datasets actually hold compiled products, so an
-// uncompiled corpus never offers - or pays for - them.
-//
-// The navigation tools (navigate_tree / navigate_structure) are deliberately NOT
-// in this set any more. Their claim leg was the only way compiled evidence
-// reached the model, and it required the model to choose them - which the FRAMES
-// runs measured at zero calls per turn. Compiled evidence now travels with the
-// ordinary search results (see compiled_evidence.go), so the navigation route is
-// a second, costlier path to the same facts: it stays registered for templates
-// that declare it explicitly, but it is never injected.
+// Only inject graph tools for datasets containing graph products.
+// Navigation tools remain available to templates that explicitly select them.
 var compiledKnowledgeToolNames = []string{
 	graphExploreToolName,
 	graphDocOutlineToolName,
@@ -58,12 +47,8 @@ func compiledKnowledgeTools(tenantID string, datasetIDs []string) []tool.BaseToo
 	return out
 }
 
-// datasetsHaveCompiledKnowledge reports whether any bound dataset carries a
-// knowledge-compilation product. Compiled products are exactly the rows that
-// carry compile_kwd; ordinary chunks do not (that is what the default retriever
-// excludes with must_not/exists compile_kwd), so a single existence read answers
-// it. A missing engine or an empty scope is false, leaving the tools undeclared.
-func datasetsHaveCompiledKnowledge(ctx context.Context, de engine.DocEngine, datasetIDs []string) bool {
+// Only the graph compiler produces rows for the automatically injected tools.
+func datasetsHaveKnowledgeGraph(ctx context.Context, de engine.DocEngine, datasetIDs []string) bool {
 	if len(datasetIDs) == 0 {
 		return false
 	}
@@ -75,7 +60,7 @@ func datasetsHaveCompiledKnowledge(ctx context.Context, de engine.DocEngine, dat
 		IndexNames:         indexNames,
 		KbIDs:              datasetIDs,
 		SelectFields:       []string{"id"},
-		Filter:             map[string]interface{}{"exists": "compile_kwd"},
+		Filter:             map[string]interface{}{"compile_kwd": "graph"},
 		Limit:              1,
 		IncludeUnavailable: true,
 	})
@@ -98,30 +83,22 @@ func toolsForRun(ctx context.Context, tmpl Template, in Input, de engine.DocEngi
 		common.InfoCtx(ctx, "agentic_rag: compiled-knowledge tools skipped",
 			zap.Strings("datasets", in.DatasetIDs),
 			zap.String("reason", "explicit tool selection"))
-	} else if datasetsHaveCompiledKnowledge(ctx, de, in.DatasetIDs) {
+	} else if datasetsHaveKnowledgeGraph(ctx, de, in.DatasetIDs) {
 		compiled := compiledKnowledgeTools(in.TenantID, in.DatasetIDs)
 		tools = append(tools, compiled...)
 		common.InfoCtx(ctx, "agentic_rag: compiled-knowledge tools injected",
 			zap.Strings("datasets", in.DatasetIDs),
-			zap.String("reason", "compile_kwd rows present in the bound datasets"),
+			zap.String("reason", "graph compilation present"),
 			zap.Int("tools", len(compiled)))
 	} else {
 		common.InfoCtx(ctx, "agentic_rag: compiled-knowledge tools skipped",
 			zap.Strings("datasets", in.DatasetIDs),
-			zap.String("reason", "no compile_kwd row in the bound datasets"))
+			zap.String("reason", "no graph compilation in the bound datasets"))
 	}
 	return tools
 }
 
-// datasetsHaveClaims reports whether any bound dataset carries knowledge-compiled
-// CLAIM rows (entity_type_kwd="claim").
-//
-// It is the gate for the claim prefetch and is deliberately STRICTER than
-// datasetsHaveCompiledKnowledge: a dataset compiled into a navigation tree or a
-// timeline has compile_kwd rows but no evidence rows, so the looser probe would
-// let the pipeline spend a routing call plus two retrieval legs per document to
-// learn that there is nothing to prefetch. claimRowsPresent wraps it so tests can
-// drive the gate without an engine.
+// Claim prefetch has its own probe because a graph need not contain claims.
 func datasetsHaveClaims(ctx context.Context, datasetIDs []string) bool {
 	if len(datasetIDs) == 0 {
 		return false

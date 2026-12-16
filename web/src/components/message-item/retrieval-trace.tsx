@@ -8,6 +8,7 @@ import {
 import type { RetrievalStep } from '@/interfaces/database/chat';
 import { ChevronDown, Route } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { RetrievalSubgraph } from './retrieval-subgraph';
 
 const StatusStyles = {
   ok: 'text-state-success',
@@ -20,7 +21,9 @@ function StepDetails({ step, index }: { step: RetrievalStep; index: number }) {
     keyPrefix: 'chat.retrievalTrace',
   });
   const sourceLabel = (kind: string) =>
-    t(`sourcesByKind.${kind}`, { defaultValue: kind });
+    step.scope === 'graph' && kind === 'original'
+      ? t('sourcesByKind.graphSource')
+      : t(`sourcesByKind.${kind}`, { defaultValue: kind });
   const toolLabel = t(`tools.${step.tool}`, { defaultValue: step.tool });
   const scope = [
     step.scope && sourceLabel(step.scope),
@@ -81,6 +84,7 @@ function StepDetails({ step, index }: { step: RetrievalStep; index: number }) {
             {metrics.join(' · ')}
           </div>
         )}
+        {step.graph && <RetrievalSubgraph graph={step.graph} />}
         {!!step.results?.length && (
           <Collapsible>
             <CollapsibleTrigger asChild>

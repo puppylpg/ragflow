@@ -27,7 +27,7 @@ type fakeStructureReader struct {
 	byDoc map[string][]structureRow
 }
 
-func (f fakeStructureReader) ReadStructure(_ context.Context, _ string, _ string, docID string) ([]structureRow, error) {
+func (f fakeStructureReader) ReadStructure(_ context.Context, _ string, _ string, docID, _ string) ([]structureRow, error) {
 	return f.byDoc[docID], nil
 }
 
@@ -83,7 +83,7 @@ func graphRow() structureRow {
 			{"from": "Alpha", "to": "Beta", "type": "contains"},
 		},
 	})
-	return structureRow{KnowledgeGraphKwd: "graph", Content: string(content)}
+	return structureRow{TemplateKind: "page_index", KnowledgeGraphKwd: "graph", Content: string(content)}
 }
 
 // TestNavigateStructureToolDrillsStructure pins the payload: a routed document's
@@ -99,7 +99,7 @@ func TestNavigateStructureToolDrillsStructure(t *testing.T) {
 		t.Fatalf("InvokableRun: %v", err)
 	}
 	for _, want := range []string{
-		`<structure_navigation count="1" query="first topic" kind="">`,
+		`<structure_navigation count="1" query="first topic" kind="page_index">`,
 		`<doc rank="1" doc_id="d1"`,
 		`<structure>`,
 		"Alpha (section)",
@@ -131,7 +131,7 @@ func TestNavigateStructureToolFlatFallback(t *testing.T) {
 }
 
 // TestNavigateStructureToolNoDocIsAHintNotAnError: a call without a doc_id is a
-// usage-level dead end the model reads and routes first with navigate_tree.
+// query-level miss when there are no documents for the selected product.
 func TestNavigateStructureToolNoDocIsAHintNotAnError(t *testing.T) {
 	installFakeStructureReader(t, fakeStructureReader{byDoc: map[string][]structureRow{}})
 
@@ -143,7 +143,7 @@ func TestNavigateStructureToolNoDocIsAHintNotAnError(t *testing.T) {
 	if !strings.Contains(out, `count="0"`) {
 		t.Fatalf("missing doc_id must report count=0, got:\n%s", out)
 	}
-	if !strings.Contains(out, `error="route first with navigate_tree"`) {
+	if !strings.Contains(out, `error="no matching document for page_index"`) {
 		t.Errorf("missing doc_id must explain the next step, got:\n%s", out)
 	}
 }
@@ -163,7 +163,7 @@ func TestNavigateStructureToolNoStructureIsAHintNotAnError(t *testing.T) {
 	if !strings.Contains(out, `count="0"`) {
 		t.Fatalf("no structure must report count=0, got:\n%s", out)
 	}
-	if !strings.Contains(out, `error="no compiled structure for this kind"`) {
+	if !strings.Contains(out, `error="no compiled structure for page_index"`) {
 		t.Errorf("no structure must explain the absence, got:\n%s", out)
 	}
 }
@@ -203,6 +203,9 @@ func TestQueryTermsTokenizes(t *testing.T) {
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Errorf("queryTerms = %v, want %v", got, want)
 	}
+	if got := queryTerms("武松、施恩"); strings.Join(got, ",") != "武松,施恩" {
+		t.Errorf("lost Chinese query terms: %v", got)
+	}
 	if len(queryTerms("a  x")) != 0 { // sub-2-char tokens dropped
 		t.Errorf("sub-2-char tokens must be dropped")
 	}
@@ -234,7 +237,7 @@ func TestExtractJSONHandlesEscapedQuotes(t *testing.T) {
 
 func TestParseCompiledStructureMergesGraphBlob(t *testing.T) {
 	row := graphRow()
-	entities, relations, _ := parseCompiledStructure([]structureRow{row}, nil)
+	entities, relations, _ := parseCompiledStructure([]structureRow{row}, "page_index")
 	if len(entities) != 2 || len(relations) != 1 {
 		t.Fatalf("parsed entities=%d relations=%d, want 2/1", len(entities), len(relations))
 	}
@@ -243,22 +246,61 @@ func TestParseCompiledStructureMergesGraphBlob(t *testing.T) {
 	}
 }
 
-// TestParseCompiledStructureNormalizesRequestedKind pins the filter symmetry: a
-// caller asking for kind "graph" must still match a "graph" row, even though
-// rowKind normalizes that row shape to "timeline" (and a plain string compare
-// would drop every row before parsing).
-func TestParseCompiledStructureNormalizesRequestedKind(t *testing.T) {
-	entities, relations, _ := parseCompiledStructure([]structureRow{graphRow()}, []string{"graph"})
-	if len(entities) != 2 || len(relations) != 1 {
-		t.Fatalf("kind=graph must not filter out the graph row: entities=%d relations=%d", len(entities), len(relations))
+func TestStructureChunkPointersBelongToSelectedProduct(t *testing.T) {
+	rows := []structureRow{
+		{TemplateKind: "tree", KnowledgeGraphKwd: "entity", Content: `{"name":"武松"}`, SourceChunkIDs: []string{"tree-chunk"}},
+		{TemplateKind: "page_index", KnowledgeGraphKwd: "entity", Content: `{"name":"武松"}`, SourceChunkIDs: []string{"page-chunk"}},
 	}
-	if entities, relations, _ := parseCompiledStructure([]structureRow{graphRow()}, []string{"mind_map"}); len(entities) != 0 || len(relations) != 0 {
-		t.Fatalf("an unrelated kind must still filter the row out: %d/%d", len(entities), len(relations))
+	entities, relations, _ := parseCompiledStructure(rows, "page_index")
+	nodes, rels := structureGraphFromRaw(entities, relations)
+	got := renderTocDrilldown("武松", nodes, rels, func(ids []string) []chunkWithText {
+		if len(ids) != 1 || ids[0] != "page-chunk" {
+			t.Fatalf("unexpected source chunks: %v", ids)
+		}
+		return []chunkWithText{{id: ids[0], text: "excerpt"}}
+	})
+	if !strings.Contains(got, "[chunk page-chunk]: excerpt") || strings.Contains(got, "tree-chunk") {
+		t.Fatalf("unexpected outline: %s", got)
+	}
+}
+
+func TestNavigateStructureIsolatesProductsRegardlessOfRowShape(t *testing.T) {
+	var rows []structureRow
+	for _, k := range []string{"tree", "page_index", "mind_map", "graph", "timeline", ""} {
+		rows = append(rows, structureRow{TemplateKind: k, KnowledgeGraphKwd: "entity", Content: `{"name":"node-` + k + `"}`})
+	}
+	installFakeStructureReader(t, fakeStructureReader{byDoc: map[string][]structureRow{"d": rows}})
+	for input, want := range map[string]string{"": "page_index", "catalog": "page_index", "tree": "tree", "page_index": "page_index", "mindmap": "mind_map", "graph": "graph", "timeline": "timeline"} {
+		t.Run(input, func(t *testing.T) {
+			ctx, trace := WithRetrievalTrace(t.Context())
+			args, _ := json.Marshal(navigateStructureArgs{Query: "...", DocID: "d", Kind: input})
+			out, err := NewNavigateStructureTool("tenant", []string{"kb"}).InvokableRun(ctx, string(args))
+			if err != nil || strings.Count(out, "node-") != 1 || !strings.Contains(out, "node-"+want) {
+				t.Fatalf("kind=%s result: %s, %v", input, out, err)
+			}
+			steps := trace.Snapshot()
+			if len(steps) != 1 || len(steps[0].Artifacts) != 1 || steps[0].Artifacts[0] != structureScope(input) || steps[0].Scope != structureScope(input) {
+				t.Fatalf("trace %+v", steps)
+			}
+		})
+	}
+}
+
+func TestNavigateStructureDoesNotFallBackToAnotherProduct(t *testing.T) {
+	installFakeStructureReader(t, fakeStructureReader{byDoc: map[string][]structureRow{"d": {graphRow()}}})
+	tool := NewNavigateStructureTool("tenant", []string{"kb"})
+	out, err := tool.InvokableRun(t.Context(), `{"query":"Alpha","doc_id":"d","kind":"tree"}`)
+	if err != nil || !strings.Contains(out, "no compiled structure for tree") || strings.Contains(out, "Alpha") {
+		t.Fatalf("unexpected result %s %v", out, err)
+	}
+	out, err = tool.InvokableRun(t.Context(), `{"query":"Alpha","doc_id":"d","kind":"bogus"}`)
+	if err != nil || !strings.Contains(out, toolErrorMarker) || strings.Contains(out, "Alpha") {
+		t.Fatalf("unknown kind: %s %v", out, err)
 	}
 }
 
 func TestStructureGraphFromRawBuildsNodesAndRels(t *testing.T) {
-	entities, relations, _ := parseCompiledStructure([]structureRow{graphRow()}, nil)
+	entities, relations, _ := parseCompiledStructure([]structureRow{graphRow()}, "page_index")
 	nodes, rels := structureGraphFromRaw(entities, relations)
 	if len(nodes) != 2 || len(rels) != 1 {
 		t.Fatalf("nodes=%d rels=%d, want 2/1", len(nodes), len(rels))
@@ -272,7 +314,7 @@ func TestStructureGraphFromRawBuildsNodesAndRels(t *testing.T) {
 }
 
 func TestBuildTocTreeAndOutline(t *testing.T) {
-	entities, relations, _ := parseCompiledStructure([]structureRow{graphRow()}, nil)
+	entities, relations, _ := parseCompiledStructure([]structureRow{graphRow()}, "page_index")
 	nodes, rels := structureGraphFromRaw(entities, relations)
 	byName, children, parents, roots := buildTocTree(nodes, rels)
 	if len(roots) != 1 || roots[0] != "Alpha" {
@@ -366,7 +408,7 @@ func installFakeStructureRoute(t *testing.T, docs [][2]string) *[]string {
 	t.Helper()
 	var gotScope []string
 	prev := navStructureRoute
-	navStructureRoute = func(_ context.Context, _, _, _ string, docScope []string, _ int) ([][2]string, error) {
+	navStructureRoute = func(_ context.Context, _, _, _, _ string, docScope []string, _ int) ([][2]string, error) {
 		gotScope = docScope
 		return docs, nil
 	}
@@ -413,9 +455,26 @@ func TestNavigateStructureQueryOnlyWithEmptyDocumentScopeSkipsTheRoute(t *testin
 	}
 }
 
-// TestNavigateStructureQueryOnlyNoRouteKeepsTheOldHint: when routing finds nothing
-// at all, the tool still tells the model to route with navigate_tree.
-func TestNavigateStructureQueryOnlyNoRouteKeepsTheOldHint(t *testing.T) {
+func TestNavigateStructureQueryOnlyRoutesWithinProduct(t *testing.T) {
+	prev := navStructureRoute
+	t.Cleanup(func() { navStructureRoute = prev })
+	var routed string
+	navStructureRoute = func(_ context.Context, _, _, _, kind string, _ []string, _ int) ([][2]string, error) {
+		routed = kind
+		return nil, nil
+	}
+	tool := NewNavigateStructureTool("tenant", []string{"kb"})
+	for input, want := range map[string]string{"": "page_index", "catalog": "page_index", "mindmap": "mind_map", "tree": "tree"} {
+		routed = ""
+		args, _ := json.Marshal(navigateStructureArgs{Query: "武松", Kind: input})
+		out, err := tool.InvokableRun(t.Context(), string(args))
+		if err != nil || routed != want || !strings.Contains(out, "no matching document for "+want) {
+			t.Fatalf("kind=%q routed=%q result=%q err=%v", input, routed, out, err)
+		}
+	}
+}
+
+func TestNavigateStructureQueryOnlyNoRouteNamesProduct(t *testing.T) {
 	installFakeStructureRoute(t, nil)
 	installFakeStructureReader(t, fakeStructureReader{byDoc: map[string][]structureRow{}})
 
@@ -424,8 +483,8 @@ func TestNavigateStructureQueryOnlyNoRouteKeepsTheOldHint(t *testing.T) {
 	if err != nil {
 		t.Fatalf("InvokableRun: %v", err)
 	}
-	if !strings.Contains(out, "route first with navigate_tree") {
-		t.Errorf("expected the routing hint, got:\n%s", out)
+	if !strings.Contains(out, "no matching document for page_index") {
+		t.Errorf("expected the product-specific miss, got:\n%s", out)
 	}
 }
 

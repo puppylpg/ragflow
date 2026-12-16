@@ -166,7 +166,7 @@ func fetchCompiledProducts(ctx context.Context, datasetIDs, chunkIDs []string) [
 		SelectFields: []string{"id", "content_with_weight", "source_chunk_ids", "compile_kwd", "doc_id"},
 		Filter:       buildCompiledFilter(chunkIDs, compiledServeKinds(), compiledServeTypes()),
 		Limit:        compiledServeTopN() * 4, // overscan so a mention_count sort can trim to top-N
-		// IncludeUnavailable mirrors datasetsHaveCompiledKnowledge: a product the
+		// IncludeUnavailable mirrors datasetsHaveKnowledgeGraph: a product the
 		// pipeline hid should still be showable here, and the junk filter below
 		// drops rows that carry no usable content.
 		IncludeUnavailable: true,

@@ -377,7 +377,7 @@ func TestNavServicePageIndexRowsAndCleanup(t *testing.T) {
 			t.Fatalf("updated compile_kwd = %v, want page_index", row["compile_kwd"])
 		}
 	}
-	hits, err := ns.Search(t.Context(), "t1", "kb1", "Page index", nil, nil, 5)
+	hits, err := ns.Search(t.Context(), "t1", "kb1", "Page index", "", nil, nil, 5)
 	if err != nil || len(hits) == 0 {
 		t.Fatalf("Search = %v, %v", hits, err)
 	}
@@ -1108,7 +1108,7 @@ func TestNavService_Search_ReturnsHit(t *testing.T) {
 	if err := ns.UpsertDoc(t.Context(), navUpsertInput("t1", "kb1", "d1", "aaa")); err != nil {
 		t.Fatal(err)
 	}
-	hits, err := ns.Search(t.Context(), "t1", "kb1", "aaa", nil, nil, 5)
+	hits, err := ns.Search(t.Context(), "t1", "kb1", "aaa", "", nil, nil, 5)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1166,7 +1166,7 @@ func TestNavService_Search_DocScope(t *testing.T) {
 	q := make([]float32, dim)
 	q[0] = 1
 
-	all, err := ns.Search(t.Context(), "t1", "kb1", "q", q, nil, 10)
+	all, err := ns.Search(t.Context(), "t1", "kb1", "q", "", q, nil, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1174,7 +1174,7 @@ func TestNavService_Search_DocScope(t *testing.T) {
 		t.Fatalf("unscoped hits = %d, want %d (nil scope must not restrict)", len(all), len(rows))
 	}
 
-	scoped, err := ns.Search(t.Context(), "t1", "kb1", "q", q, []string{" d1 "}, 10)
+	scoped, err := ns.Search(t.Context(), "t1", "kb1", "q", "", q, []string{" d1 "}, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1204,7 +1204,7 @@ func TestNavService_Search_DocScope(t *testing.T) {
 	// The scope is pushed into the query, not applied after the engine
 	// truncation: the top-ranked rows here are all out of scope, yet the
 	// in-scope leaf still comes back as the single hit.
-	one, err := ns.Search(t.Context(), "t1", "kb1", "q", q, []string{"d1"}, 1)
+	one, err := ns.Search(t.Context(), "t1", "kb1", "q", "", q, []string{"d1"}, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1266,7 +1266,7 @@ func TestNavService_Search_DocScopeBeyondAnyPoolSize(t *testing.T) {
 
 	// Sanity: unscoped, the in-scope rows really do rank last, so a read that
 	// mixes the scope in only after the engine truncation comes back empty.
-	unscoped, err := ns.Search(t.Context(), "t1", "kb1", "q", q, nil, 2)
+	unscoped, err := ns.Search(t.Context(), "t1", "kb1", "q", "", q, nil, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1279,7 +1279,7 @@ func TestNavService_Search_DocScopeBeyondAnyPoolSize(t *testing.T) {
 		}
 	}
 
-	scoped, err := ns.Search(t.Context(), "t1", "kb1", "q", q, []string{"d1"}, 2)
+	scoped, err := ns.Search(t.Context(), "t1", "kb1", "q", "", q, []string{"d1"}, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1292,7 +1292,7 @@ func TestNavService_Search_DocScopeBeyondAnyPoolSize(t *testing.T) {
 
 	// A scope with no in-scope row at all stays empty rather than falling back
 	// to the out-of-scope pool.
-	none, err := ns.Search(t.Context(), "t1", "kb1", "q", q, []string{"d-absent"}, 2)
+	none, err := ns.Search(t.Context(), "t1", "kb1", "q", "", q, []string{"d-absent"}, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2347,5 +2347,46 @@ func TestNavService_LabelsFallBackToDocnm(t *testing.T) {
 	}
 	if children[0].Name != "出师表中的忠诚与北伐决心" || children[0].DocID != "d1" {
 		t.Fatalf("child = %#v, want the doc leaf labelled from docnm_kwd", children[0])
+	}
+}
+
+func TestNavServiceCompilationKindFiltersBeforeRanking(t *testing.T) {
+	eng := newMemNavEngine()
+	ns := newTestNav(eng)
+	add := func(kind, role, scope, doc, label string, score float64) {
+		eng.rows = append(eng.rows, map[string]interface{}{
+			"kb_id": "kb", "doc_id": doc, "docnm_kwd": doc, "name_kwd": label,
+			"compile_kwd": kind, "scope_kwd": scope, "type_kwd": role,
+			"q_2_vec": []float64{score, 1},
+		})
+	}
+	add("graph", "entity", "doc", "d1", "graph node", 100)
+	add("tree", nav.TypeNavDoc, "doc", "d1", "tree summary", 99)
+	add("page_index", "entity", "dataset", "d1", "dataset", 98)
+	add("page_index", "entity", "doc", "outside", "outside", 97)
+	add("page_index", "relation", "doc", "d2", "relation", 96)
+	add("page_index", "entity", "doc", "d1", "first", 4)
+	add("page_index", "entity", "doc", "d1", "duplicate", 3)
+	add("page_index", "entity", "doc", "d2", "second", 2)
+	search := func(kind string) []nav.NavHit {
+		t.Helper()
+		hits, err := ns.Search(t.Context(), "t", "kb", "q", kind, []float32{1, 0}, []string{"d1", "d2"}, 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f := eng.searches[len(eng.searches)-1].Filter
+		if f["compile_kwd"] != kind || f["scope_kwd"] != "doc" || !reflect.DeepEqual(f["doc_id"], []string{"d1", "d2"}) {
+			t.Fatalf("missing pre-ranking filter for %q: %+v", kind, f)
+		}
+		return hits
+	}
+	if got := search("page_index"); len(got) != 2 || got[0].DocID != "d1" || got[0].Name != "first" || got[1].DocID != "d2" || got[1].Name != "second" {
+		t.Fatalf("expected the two best distinct PageIndex documents, got %+v", got)
+	}
+	if got := search("tree"); len(got) != 1 || got[0].DocID != "d1" || got[0].Type != nav.TypeNavDoc {
+		t.Fatalf("expected only the tree document, got %+v", got)
+	}
+	if got := search("mind_map"); len(got) != 0 {
+		t.Fatalf("missing product must not fall back to other rows, got %+v", got)
 	}
 }

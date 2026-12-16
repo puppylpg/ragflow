@@ -666,7 +666,7 @@ func isHexString(s string) bool {
 }
 
 // Search runs query KNN over nav rows and returns routed doc ids.
-func (s *NavService) Search(ctx context.Context, tenantID, kbID, query string, embd []float32, docScope []string, topK int) ([]nav.NavHit, error) {
+func (s *NavService) Search(ctx context.Context, tenantID, kbID, query, compileKind string, embd []float32, docScope []string, topK int) ([]nav.NavHit, error) {
 	if topK <= 0 {
 		topK = 8
 	}
@@ -686,6 +686,40 @@ func (s *NavService) Search(ctx context.Context, tenantID, kbID, query string, e
 		vec = embeddings[0]
 	}
 	f64 := f32ToF64Slice(vec)
+
+	// Tools route only within the requested product. Each document has one
+	// shared nav_doc ID, so a second compiler may have replaced that summary.
+	// Its document-level entities remain searchable under their own kind.
+	if compileKind != "" {
+		filter := map[string]interface{}{
+			"compile_kwd": compileKind,
+			"scope_kwd":   "doc",
+			"type_kwd":    []string{"entity", nav.TypeNavDoc},
+		}
+		if len(allowed) > 0 {
+			filter["doc_id"] = navScopeList(allowed)
+		}
+		// One document may contribute many matches. Deduplicate by the best
+		// matching row after applying the type and document ceiling in the index.
+		hits, err := s.navScan(ctx, tenantID, kbID, filter, f64, min(navTreeReadLimit, topK*navChapterRowsPerHit), allowed)
+		if err != nil {
+			return nil, err
+		}
+		seen := make(map[string]bool)
+		docs := hits[:0]
+		for _, h := range hits {
+			if h.DocID == "" || seen[h.DocID] {
+				continue
+			}
+			seen[h.DocID] = true
+			h.Type = nav.TypeNavDoc
+			docs = append(docs, h)
+			if len(docs) >= topK {
+				break
+			}
+		}
+		return docs, nil
+	}
 	// An unscoped read takes one mixed KNN read: every row is already in scope,
 	// so the engine's own topK budget cannot starve the result.
 	if len(allowed) == 0 {
@@ -738,9 +772,12 @@ func (s *NavService) Search(ctx context.Context, tenantID, kbID, query string, e
 // scope filter, and trims a cluster's coverage to the scoped set. allowed may
 // be nil for an unscoped read.
 func (s *NavService) navScan(ctx context.Context, tenantID, kbID string, filter map[string]interface{}, f64 []float64, limit int, allowed map[string]struct{}) ([]nav.NavHit, error) {
-	chunks, _, err := s.navSearch(ctx, tenantID, kbID,
-		filter,
-		[]string{"type_kwd", "title_kwd", "docnm_kwd", "doc_id", "doc_ids_kwd", "_score"}, 0, limit,
+	kind, _ := filter["compile_kwd"].(string)
+	fields := []string{"type_kwd", "title_kwd", "docnm_kwd", "doc_id", "doc_ids_kwd", "_score"}
+	if kind != "" {
+		fields = append(fields, "compile_kwd", "compilation_template_kind_kwd", "scope_kwd", "name_kwd")
+	}
+	chunks, _, err := s.navSearch(ctx, tenantID, kbID, filter, fields, 0, limit,
 		[]interface{}{&types.MatchDenseExpr{
 			VectorColumnName:  common.VectorColumnName(len(f64)),
 			EmbeddingData:     f64,
@@ -759,6 +796,16 @@ func (s *NavService) navScan(ctx context.Context, tenantID, kbID string, filter 
 			Name:   navRowLabel(c),
 			DocID:  common.FirstEngineString(c["doc_id"]),
 			DocIDs: firstStringSlice(c["doc_ids_kwd"]),
+		}
+		if kind != "" {
+			if types.CompilationKind(c) != kind || common.FirstEngineString(c["scope_kwd"]) != "doc" || (h.Type != "entity" && h.Type != nav.TypeNavDoc) {
+				continue
+			}
+			if h.Type == "entity" {
+				if name := common.FirstEngineString(c["name_kwd"]); name != "" {
+					h.Name = cleanTitle(name)
+				}
+			}
 		}
 		if sc, ok := c["_score"].(float64); ok {
 			h.Score = sc

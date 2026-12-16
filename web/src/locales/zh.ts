@@ -1164,6 +1164,42 @@ NER：使用 spaCy NER 和基于规则的关键词提取来抽取 Entities 和 R
         neighbors: '前后各 {{count}} 个片段',
         sources: '返回来源',
         previews: '返回结果预览',
+        graphView: {
+          title: '检索子图',
+          depth: '已扩展 {{used}} 跳 · 上限 {{max}} 跳',
+          bidirectional_bfs:
+            '双向广度优先。每跳沿入边和出边查找相邻节点，下一跳从新节点出发。',
+          limits:
+            '优先保留直连关系和共同邻居，再优先考虑名称中包含起点的节点，兼顾不同分支。每跳最多新增 {{nodes}} 个节点、{{edges}} 条关系。',
+          noPath: '当前子图内没有连接起点的路径。',
+          interact: '点击节点查看属性和关系，滚轮缩放。',
+          stop: {
+            max_hops: '已达到最大跳数，停止扩展。',
+            exhausted: '没有更多可扩展的节点。',
+            no_seed: '没有找到匹配的起点，未展开子图。',
+            no_graph: '检索范围内没有可用的知识图谱。',
+            limit: '已达到结果上限，停止扩展。',
+          },
+          truncated: '部分候选超出上限，图中仅展示保留的结果。',
+          match: {
+            name: '名称匹配',
+            alias: '别名匹配',
+            keyword: '关键词匹配',
+            vector: '语义匹配',
+          },
+          seeds: '起点',
+          paths: '连接路径',
+          hop: '第 {{hop}} 跳',
+          newCounts:
+            '候选 {{candidateNodes}} 个节点、{{candidateEdges}} 条关系 → 新增 {{nodes}} 个节点、{{edges}} 条关系',
+          frontier: '从这些节点扩展',
+          separator: '、',
+          addedNodes: '本跳新增节点（{{count}}）',
+          addedEdges: '本跳新增关系（{{count}}）',
+          pathEdges: '路径上的关系（{{count}}）',
+          adjacent: '所选节点的关系（{{count}}）',
+          loading: '正在绘制子图…',
+        },
         status: { ok: '已完成', empty: '未命中', error: '调用失败' },
         tools: {
           compiled_prefetch: '预查编译证据',
@@ -1180,6 +1216,7 @@ NER：使用 spaCy NER 和基于规则的关键词提取来抽取 Entities 和 R
           web_search: '联网搜索',
         },
         sourcesByKind: {
+          graphSource: '图谱关联原文',
           auto: '优先编译事实',
           dataset_nav: '文档导航树',
           timeline: '时间线',

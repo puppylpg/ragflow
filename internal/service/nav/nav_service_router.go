@@ -41,7 +41,7 @@ import (
 const navServiceMaxDocs = 12
 
 // NavServiceRouter routes through the production navigation-tree service.
-type NavServiceRouter struct{}
+type NavServiceRouter struct{ kind string }
 
 // Route implements the agentic NavTreeRouter contract (defined in the harness
 // package, structural).
@@ -59,19 +59,19 @@ type NavServiceRouter struct{}
 //  2. NavHit carries Name but not the leaf's Description, so the routed summary
 //     is Name when a richer field is unavailable. Routing still labels the
 //     route for free — no document load.
-func (NavServiceRouter) Route(ctx context.Context, tenantID, kbID, query string, docScope []string, topK int) ([][2]string, error) {
+func (r NavServiceRouter) Route(ctx context.Context, tenantID, kbID, query string, docScope []string, topK int) ([][2]string, error) {
 	svc := GetNavService()
 	if svc == nil {
 		return nil, nil // no compiled tree available
 	}
-	if strings.TrimSpace(query) == "" || kbID == "" {
+	if strings.TrimSpace(query) == "" || kbID == "" || r.kind == "" {
 		return nil, nil
 	}
 	if topK <= 0 {
 		topK = navServiceMaxDocs
 	}
 
-	hits, err := svc.Search(ctx, tenantID, kbID, query, nil, docScope, topK)
+	hits, err := svc.Search(ctx, tenantID, kbID, query, r.kind, nil, docScope, topK)
 	if err != nil {
 		// A backend failure is NOT "no structure": log and let the caller fall
 		// back rather than disabling the tool for the session.
@@ -82,11 +82,8 @@ func (NavServiceRouter) Route(ctx context.Context, tenantID, kbID, query string,
 	// (nil would mean "no tree", see above.)
 	routed := make([][2]string, 0, len(hits))
 	for _, h := range hits {
-		// Only document leaves route: the strategy mirrored here pins
-		// type_kwd="nav_doc" (dataset_api_service.py:4107-4119), so a nav_cluster
-		// row must not become a routed "document" — a cluster's doc_id is the
-		// kb_id, not a document.
-		if h.Type == TypeNavCluster {
+		// Product routing maps matching entities to their document leaves.
+		if h.Type != TypeNavDoc {
 			continue
 		}
 		did := strings.TrimSpace(h.DocID)
@@ -99,4 +96,4 @@ func (NavServiceRouter) Route(ctx context.Context, tenantID, kbID, query string,
 }
 
 // NewNavServiceRouter returns the production router.
-func NewNavServiceRouter() *NavServiceRouter { return &NavServiceRouter{} }
+func NewNavServiceRouter(kind string) *NavServiceRouter { return &NavServiceRouter{kind: kind} }

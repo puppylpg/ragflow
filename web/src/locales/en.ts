@@ -1278,6 +1278,44 @@ This auto-tagging feature enhances retrieval by adding another layer of domain-s
         neighbors_other: '{{count}} chunks on either side',
         sources: 'Returned sources',
         previews: 'Result previews',
+        graphView: {
+          title: 'Retrieved subgraph',
+          depth: 'Hops taken {{used}} · Limit {{max}}',
+          bidirectional_bfs:
+            'Breadth-first search follows incoming and outgoing edges. New nodes become the starting points for the next hop.',
+          limits:
+            'Direct links and shared neighbors take priority, followed by nodes whose names include seed terms. Selection rotates across branches. Each hop adds up to {{nodes}} nodes and {{edges}} edges.',
+          noPath: 'No connecting path was found within this subgraph.',
+          interact:
+            'Select a node to inspect its details and edges. Scroll to zoom.',
+          stop: {
+            max_hops: 'Stopped at the hop limit.',
+            exhausted: 'No more nodes to explore.',
+            no_seed: 'No matching seed nodes to expand.',
+            no_graph: 'No knowledge graph available in this scope.',
+            limit: 'Stopped at the result limit.',
+          },
+          truncated:
+            'Some candidates exceeded the limit. Only retained results are shown.',
+          match: {
+            name: 'Name match',
+            alias: 'Alias match',
+            keyword: 'Keyword match',
+            vector: 'Semantic match',
+          },
+          seeds: 'Seeds',
+          paths: 'Paths',
+          hop: 'Hop {{hop}}',
+          newCounts:
+            'Candidates {{candidateNodes}} nodes, {{candidateEdges}} edges → Added {{nodes}} nodes, {{edges}} edges',
+          frontier: 'Expanded from',
+          separator: ', ',
+          addedNodes: 'New nodes ({{count}})',
+          addedEdges: 'New edges ({{count}})',
+          pathEdges: 'Edges on paths ({{count}})',
+          adjacent: 'Selected node connections ({{count}})',
+          loading: 'Drawing subgraph…',
+        },
         status: { ok: 'Completed', empty: 'No matches', error: 'Failed' },
         tools: {
           compiled_prefetch: 'Look up compiled evidence',
@@ -1294,6 +1332,7 @@ This auto-tagging feature enhances retrieval by adding another layer of domain-s
           web_search: 'Web search',
         },
         sourcesByKind: {
+          graphSource: 'Source text linked from graph',
           auto: 'Prefer compiled claims',
           dataset_nav: 'Document navigation tree',
           timeline: 'Timeline',

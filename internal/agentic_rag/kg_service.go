@@ -48,12 +48,12 @@ const (
 	kgScopeDataset = "dataset"
 	kgScopeDoc     = "doc"
 
-	kgSeeds       = 2   // top-N entities matched directly to the question
+	kgSeeds       = 2   // fallback seed limit when no endpoint was named
 	kgSeedPool    = 64  // KNN candidate pool before the mention_count re-sort
 	kgSeedSim     = 0.8 // dense seed similarity floor
 	kgHops        = 2   // relation hops out from the seeds
 	kgNeighbors   = 128 // cap on neighbour entity rows resolved per hop
-	kgRelLimit    = 32  // relations fetched per endpoint filter
+	kgRelLimit    = 256 // bounded candidate pool per endpoint direction
 	kgMaxPassages = 6   // source passages returned per walk
 
 	kgOutlineMaxDocs  = 3 // documents per outline call
@@ -71,6 +71,7 @@ const (
 
 // KgEntity is one entity row of the compiled graph.
 type KgEntity struct {
+	match          string
 	compileKind    string
 	Name           string
 	Type           string
@@ -85,6 +86,7 @@ type KgEntity struct {
 
 // KgRelation is one relation (edge) row of the compiled graph.
 type KgRelation struct {
+	Description    string
 	compileKind    string
 	ID             string
 	From           string
@@ -115,6 +117,7 @@ type KgExploreRequest struct {
 // KgExploreResult is the walk output: the seeded + hopped subgraph and the
 // passages behind it, in first-seen order.
 type KgExploreResult struct {
+	walk      *RetrievalGraph
 	Entities  []KgEntity
 	Relations []KgRelation
 	Passages  []KgPassage
@@ -205,158 +208,33 @@ func (a *KgAdapter) Explore(ctx context.Context, req KgExploreRequest) (KgExplor
 		return empty, nil
 	}
 
-	tenants := DatasetTenants(ctx, datasetIDs)
-	seedVecs := make(map[string][]float64, len(tenants))
-
-	var entities []KgEntity
-	var relations []KgRelation
-	seenNames := map[string]bool{}
-
-	addEntities := func(found []KgEntity, kbID string) []string {
-		var added []string
-		for _, e := range found {
-			key := kbID + ":" + strings.ToLower(e.Name)
-			if seenNames[key] {
-				continue
-			}
-			seenNames[key] = true
-			entities = append(entities, e)
-			added = append(added, e.Name)
-		}
-		return added
-	}
-
 	docs := nonEmptyStrings(req.DocScope)
-	// Whole-dataset walk: no scope filter. The compacted rows of this corpus
-	// live at scope_kwd=doc, so filtering by scope_kwd=dataset would read the
-	// graph as empty; the harness's dataset default is not carried over.
-	scopeKwd := ""
-	if len(docs) > 0 {
-		scopeKwd = kgScopeDoc
+	w := newKGWalk()
+	if err := w.run(ctx, a, req.TenantID, query, datasetIDs, docs); err != nil {
+		return empty, err
 	}
-
-	for _, kbID := range datasetIDs {
-		tenantID := tenants[kbID]
-		if tenantID == "" {
-			tenantID = req.TenantID
-		}
-		seedVec, ok := seedVecs[tenantID]
-		if !ok {
-			seedVec = a.seedVector(ctx, tenantID, query)
-			seedVecs[tenantID] = seedVec
-		}
-		seedRows := a.seedSearch(ctx, kbID, docs, query, scopeKwd, seedVec)
-		var seeds []KgEntity
-		for _, row := range seedRows {
-			if e, ok := kgParseEntity(row); ok {
-				seeds = append(seeds, e)
-			}
-		}
-		frontier := addEntities(seeds, kbID)
-
-		for hop := 0; hop < kgHops; hop++ {
-			if len(frontier) == 0 {
-				break
-			}
-			terms := kgEndpointTerms(frontier)
-			relRows := a.kgSearch(ctx, kbID, docs, "relation", "", kgRelLimit, scopeKwd,
-				map[string]interface{}{"from_entity_kwd": terms}, "", 0)
-			relRows = append(relRows, a.kgSearch(ctx, kbID, docs, "relation", "", kgRelLimit, scopeKwd,
-				map[string]interface{}{"to_entity_kwd": terms}, "", 0)...)
-
-			// Dedup on the row id so the same endpoint pair from different rows
-			// survives; fall back to the from|to|type triple when the engine
-			// returned no id.
-			seenRel := map[string]bool{}
-			var hopRelations []KgRelation
-			for _, row := range relRows {
-				rel, ok := kgParseRelation(row)
-				if !ok {
-					continue
-				}
-				key := rel.ID
-				if key == "" {
-					key = rel.From + "|" + rel.To + "|" + rel.Type
-				}
-				if seenRel[key] {
-					continue
-				}
-				seenRel[key] = true
-				hopRelations = append(hopRelations, rel)
-			}
-			relations = append(relations, hopRelations...)
-
-			seenLower := map[string]bool{}
-			for key := range seenNames {
-				if strings.HasPrefix(key, kbID+":") {
-					seenLower[strings.TrimPrefix(key, kbID+":")] = true
-				}
-			}
-			neighSet := map[string]string{}
-			for _, rel := range hopRelations {
-				for _, name := range []string{rel.From, rel.To} {
-					name = strings.TrimSpace(name)
-					if name == "" || seenLower[strings.ToLower(name)] {
-						continue
-					}
-					neighSet[strings.ToLower(name)] = name
-				}
-			}
-			if len(neighSet) == 0 {
-				break
-			}
-			neighbours := make([]string, 0, len(neighSet))
-			for _, name := range neighSet {
-				neighbours = append(neighbours, name)
-			}
-			limit := kgNeighbors
-			if len(neighbours) < limit {
-				limit = len(neighbours)
-			}
-			neighRows := a.kgSearch(ctx, kbID, docs, "entity", "", limit, scopeKwd,
-				map[string]interface{}{"name_kwd": kgEndpointTerms(neighbours)}, "", 0)
-			var found []KgEntity
-			for _, row := range neighRows {
-				if e, ok := kgParseEntity(row); ok {
-					found = append(found, e)
-				}
-			}
-			frontier = addEntities(found, kbID)
-		}
+	if len(w.result.Entities) > 0 {
+		w.result.Passages = w.evidence(ctx, a, docs)
+		return w.result, nil
 	}
-
-	if len(entities) == 0 && len(relations) == 0 {
-		// A doc-scoped walk (the model passed doc_scope) can only ever prove
-		// that THOSE documents hold no entity row - it says nothing about the
-		// dataset, so it must not report a dataset-level absence: that would
-		// disable graph_explore for the whole conversation on a single scoped
-		// miss. Report a plain empty result instead, which the tool treats as a
-		// query miss.
-		if len(docs) > 0 {
-			return empty, nil
-		}
-		// An unscoped empty walk is still ambiguous: the dataset may hold a
-		// graph that this query seeded nothing from, or no compiled graph at
-		// all. Probe the entity rows to tell them apart - and propagate a probe
-		// failure rather than misreading an infrastructure error as "no graph".
-		// Only a probe that succeeded and found nothing is a dataset-level
-		// absence.
+	// A document-restricted miss never disables the dataset-level tool.
+	if len(docs) == 0 {
+		w.result.GraphAbsent = true
 		for _, kbID := range datasetIDs {
-			has, probeErr := a.graphRowsExist(ctx, kbID, nil, "")
-			if probeErr != nil {
-				return empty, probeErr
+			has, err := a.graphRowsExist(ctx, kbID, nil, "")
+			if err != nil {
+				return empty, err
 			}
 			if has {
-				return empty, nil
+				w.result.GraphAbsent = false
+				break
 			}
 		}
-		return KgExploreResult{GraphAbsent: true}, nil
 	}
-	return KgExploreResult{
-		Entities:  entities,
-		Relations: relations,
-		Passages:  a.evidencePassages(ctx, datasetIDs, entities, relations),
-	}, nil
+	if w.result.GraphAbsent {
+		w.result.walk.StopReason = "no_graph"
+	}
+	return w.result, nil
 }
 
 // seedVector encodes the query for the dense seed search. A nil result (no
@@ -380,7 +258,7 @@ func (a *KgAdapter) seedVector(ctx context.Context, tenantID, text string) []flo
 // seedSearch resolves the seed entity rows: dense KNN over the entity rows
 // re-ranked by mention_count desc, or a keyword match when no vector is
 // available.
-func (a *KgAdapter) seedSearch(ctx context.Context, kbID string, docs []string, text, scopeKwd string, seedVec []float64) []map[string]interface{} {
+func (a *KgAdapter) seedSearch(ctx context.Context, kbID string, docs []string, text, scopeKwd string, seedVec []float64) ([]map[string]interface{}, error) {
 	if len(seedVec) > 0 {
 		dense := &enginetypes.MatchDenseExpr{
 			VectorColumnName:  common.VectorColumnName(len(seedVec)),
@@ -390,19 +268,15 @@ func (a *KgAdapter) seedSearch(ctx context.Context, kbID string, docs []string, 
 			TopN:              kgSeedPool,
 			ExtraOptions:      map[string]interface{}{"similarity": kgSeedSim},
 		}
-		rows := a.kgSearchRaw(ctx, kbID, docs, "entity", scopeKwd, nil, []interface{}{dense}, "mention_count_int", kgSeedPool)
-		return kgTopMentionCount(rows, kgSeeds)
+		rows, err := a.kgSearchRaw(ctx, kbID, docs, "entity", scopeKwd, nil, []interface{}{dense}, "mention_count_int", kgSeedPool)
+		return kgTopMentionCount(rows, kgSeeds), err
 	}
 	return a.kgSearch(ctx, kbID, docs, "entity", text, kgSeeds, scopeKwd, nil, "mention_count_int", kgSeedPool)
 }
 
-// graphRowsExist reports whether one dataset holds ANY compiled entity row in
-// the given scope. Unlike kgSearchRaw it PROPAGATES the engine error: the caller
-// uses the answer to decide whether an empty walk is a dataset-level absence
-// (which disables the tool) or a transient backend failure (which must not), and
-// a swallowed error would silently turn the latter into the former.
+// graphRowsExist checks for graph entities, independent of the query.
 func (a *KgAdapter) graphRowsExist(ctx context.Context, kbID string, docs []string, scopeKwd string) (bool, error) {
-	condition := map[string]interface{}{"knowledge_graph_kwd": "entity"}
+	condition := map[string]interface{}{"knowledge_graph_kwd": "entity", "compile_kwd": "graph"}
 	if scopeKwd != "" {
 		condition["scope_kwd"] = scopeKwd
 	}
@@ -424,8 +298,8 @@ func (a *KgAdapter) graphRowsExist(ctx context.Context, kbID string, docs []stri
 }
 
 // kgSearchRaw is the low-level KG row search over one dataset.
-func (a *KgAdapter) kgSearchRaw(ctx context.Context, kbID string, docs []string, kind, scopeKwd string, extra map[string]interface{}, matchExprs []interface{}, orderDesc string, limit int) []map[string]interface{} {
-	condition := map[string]interface{}{"knowledge_graph_kwd": kind}
+func (a *KgAdapter) kgSearchRaw(ctx context.Context, kbID string, docs []string, kind, scopeKwd string, extra map[string]interface{}, matchExprs []interface{}, orderDesc string, limit int) ([]map[string]interface{}, error) {
+	condition := map[string]interface{}{"knowledge_graph_kwd": kind, "compile_kwd": "graph"}
 	if scopeKwd != "" {
 		condition["scope_kwd"] = scopeKwd
 	}
@@ -441,7 +315,7 @@ func (a *KgAdapter) kgSearchRaw(ctx context.Context, kbID string, docs []string,
 		SelectFields: []string{
 			"compile_kwd", "compilation_template_kind_kwd",
 			"id", "content_with_weight", "source_chunk_ids", "doc_id", "docnm_kwd",
-			"name_kwd", "mention_count_int", "from_entity_kwd", "to_entity_kwd",
+			"name_kwd", "mention_count_int", "scope_kwd", "from_entity_kwd", "to_entity_kwd",
 		},
 		Filter: condition,
 		Limit:  limit,
@@ -455,14 +329,22 @@ func (a *KgAdapter) kgSearchRaw(ctx context.Context, kbID string, docs []string,
 		req.OrderBy.Desc(orderDesc)
 	}
 	res, err := a.docEngine.Search(ctx, req)
-	if err != nil {
-		return nil
+	if err != nil || res == nil {
+		return nil, err
 	}
-	return res.Chunks
+	// Several compilers store rows of the same shape. Check the persisted
+	// kind as well as filtering at the engine before any graph expansion.
+	rows := make([]map[string]interface{}, 0, len(res.Chunks))
+	for _, row := range res.Chunks {
+		if enginetypes.CompilationKind(row) == "graph" {
+			rows = append(rows, row)
+		}
+	}
+	return rows, nil
 }
 
 // kgSearch searches the KG rows of one dataset with a text match expression.
-func (a *KgAdapter) kgSearch(ctx context.Context, kbID string, docs []string, kind, text string, topN int, scopeKwd string, extra map[string]interface{}, orderDesc string, pool int) []map[string]interface{} {
+func (a *KgAdapter) kgSearch(ctx context.Context, kbID string, docs []string, kind, text string, topN int, scopeKwd string, extra map[string]interface{}, orderDesc string, pool int) ([]map[string]interface{}, error) {
 	var matchExprs []interface{}
 	if text != "" {
 		candidates := topN
@@ -520,7 +402,7 @@ func (a *KgAdapter) evidencePassages(ctx context.Context, datasetIDs []string, e
 			break
 		}
 		remaining := kgMaxPassages - len(out)
-		for _, p := range a.loadPassages(ctx, datasetIDs, group.ids, remaining) {
+		for _, p := range a.loadPassages(ctx, datasetIDs, nonEmptyStrings([]string{group.docID}), group.ids, remaining) {
 			out = append(out, p)
 		}
 	}
@@ -528,7 +410,7 @@ func (a *KgAdapter) evidencePassages(ctx context.Context, datasetIDs []string, e
 }
 
 // loadPassages reads the given chunk ids back from the bound datasets' indexes.
-func (a *KgAdapter) loadPassages(ctx context.Context, datasetIDs, chunkIDs []string, limit int) []KgPassage {
+func (a *KgAdapter) loadPassages(ctx context.Context, datasetIDs, docIDs, chunkIDs []string, limit int) []KgPassage {
 	chunkIDs = nonEmptyStrings(chunkIDs)
 	if len(chunkIDs) == 0 || limit <= 0 {
 		return nil
@@ -536,10 +418,14 @@ func (a *KgAdapter) loadPassages(ctx context.Context, datasetIDs, chunkIDs []str
 	if len(chunkIDs) > limit {
 		chunkIDs = chunkIDs[:limit]
 	}
+	filter := map[string]any{"id": chunkIDs, "must_not": map[string]any{"exists": "compile_kwd"}}
+	if len(docIDs) > 0 {
+		filter["doc_id"] = docIDs
+	}
 	res, err := a.docEngine.Search(ctx, &enginetypes.SearchRequest{
 		IndexNames:   IndexNamesFor(ctx, datasetIDs),
 		KbIDs:        datasetIDs,
-		Filter:       map[string]interface{}{"id": chunkIDs},
+		Filter:       filter,
 		SelectFields: []string{"content_with_weight", "doc_id", "docnm_kwd", "kb_id"},
 		Limit:        len(chunkIDs),
 	})
@@ -615,13 +501,7 @@ func kgParseEntity(row map[string]interface{}) (KgEntity, bool) {
 		DocID:          kgStr(row["doc_id"]),
 		MentionCount:   kgMentionCount(row),
 	}
-	if aliases, ok := payload["aliases"].([]interface{}); ok {
-		for _, alias := range aliases {
-			if s := strings.TrimSpace(kgStr(alias)); s != "" {
-				e.Aliases = append(e.Aliases, s)
-			}
-		}
-	}
+	e.Aliases = kgStrSlice(payload["aliases"])
 	return e, true
 }
 
@@ -634,9 +514,11 @@ func kgParseRelation(row map[string]interface{}) (KgRelation, bool) {
 		return KgRelation{}, false
 	}
 	typ := "related"
+	var description string
 	if payload := kgStr(row["content_with_weight"]); payload != "" {
 		var p map[string]interface{}
 		if json.Unmarshal([]byte(payload), &p) == nil {
+			description = kgStr(p["description"])
 			if t := kgStr(p["type"]); t != "" {
 				typ = t
 			} else if t := kgStr(p["relation"]); t != "" {
@@ -650,6 +532,7 @@ func kgParseRelation(row map[string]interface{}) (KgRelation, bool) {
 		From:           from,
 		To:             to,
 		Type:           typ,
+		Description:    description,
 		SourceChunkIDs: kgStrSlice(row["source_chunk_ids"]),
 		DocID:          kgStr(row["doc_id"]),
 	}, true
@@ -763,8 +646,11 @@ func (a *KgAdapter) DocOutline(ctx context.Context, req KgDocOutlineRequest) (Kg
 	outlined := map[string]bool{}
 	absent := true
 	for _, kbID := range datasetIDs {
-		rows := a.kgSearchRaw(ctx, kbID, docIDs, "graph", "",
+		rows, err := a.kgSearchRaw(ctx, kbID, docIDs, "graph", "",
 			nil, nil, "", kgOutlineMaxDocs*kgOutlineRowsEach)
+		if err != nil {
+			return empty, err
+		}
 		if len(rows) > 0 {
 			absent = false
 		}
@@ -797,8 +683,11 @@ func (a *KgAdapter) DocOutline(ctx context.Context, req KgDocOutlineRequest) (Kg
 			if kind == "relation" {
 				limit = kgOutlineMaxRelations
 			}
-			rows := a.kgSearchRaw(ctx, kbID, fallbackDocs, kind, "",
+			rows, err := a.kgSearchRaw(ctx, kbID, fallbackDocs, kind, "",
 				nil, nil, "mention_count_int", limit)
+			if err != nil {
+				return empty, err
+			}
 			if len(rows) == 0 {
 				continue
 			}
@@ -817,18 +706,7 @@ func (a *KgAdapter) DocOutline(ctx context.Context, req KgDocOutlineRequest) (Kg
 		}
 	}
 
-	// `absent` so far only says that THESE documents yielded nothing, which is a
-	// document-scoped miss - not the dataset-level fact GraphAbsent carries (see
-	// the KgExploreResult contract). The distinction decides whether the tool
-	// disables itself for the conversation, so a scoped miss must not claim it:
-	// one unprocessed document, or a transient engine failure (kgSearchRaw
-	// reports a failed read as no rows), would otherwise turn graph_doc_outline
-	// off until the TTL expires - and the renderKgDocOutline branch that
-	// explains "these documents carry no compiled graph row" could never be
-	// reached. Probe the datasets exactly as Explore does: propagate a probe
-	// failure instead of reading an infrastructure error as "no graph", let any
-	// dataset that does carry compiled rows turn this into a scoped miss, and
-	// report the absence only when every probe succeeded and found nothing.
+	// A scoped miss alone does not imply the dataset has no graph.
 	if absent {
 		for _, kbID := range datasetIDs {
 			has, probeErr := a.graphRowsExist(ctx, kbID, nil, "")

@@ -47,7 +47,7 @@ func (f *fakeDocEngine) Search(_ context.Context, req *types.SearchRequest) (*ty
 	if kwd, ok := req.Filter["type_kwd"].(string); ok {
 		filtered := make([]map[string]interface{}, 0, len(rows))
 		for _, r := range rows {
-			if types.CompilationRowType(r) == kwd {
+			if types.CompilationRowType(r) == kwd && r["compile_kwd"] == req.Filter["compile_kwd"] {
 				filtered = append(filtered, r)
 			}
 		}
@@ -61,7 +61,7 @@ func (f *fakeDocEngine) Search(_ context.Context, req *types.SearchRequest) (*ty
 // source_chunk_ids.
 func realEngineRow(id, kbID, docID, name, slug string, source []string) map[string]interface{} {
 	row := map[string]interface{}{
-		"id": id, "kb_id": kbID, "compile_kwd": "wiki_page",
+		"id": id, "kb_id": kbID, "compile_kwd": "wiki", "type_kwd": "wiki_page",
 		"doc_id": docID, "docnm_kwd": name,
 		"content_with_weight": "content of " + id, "slug_kwd": slug,
 	}
@@ -109,8 +109,8 @@ func TestEngineService_QueryPages_NormalizesEngineRowShape(t *testing.T) {
 	if !reflect.DeepEqual(eng.searchReq.KbIDs, []string{"kb1"}) {
 		t.Errorf("KbIDs = %v, want [kb1]", eng.searchReq.KbIDs)
 	}
-	if f, ok := eng.searchReq.Filter["type_kwd"].(string); !ok || f != "wiki_page" {
-		t.Errorf("compile_kwd filter = %v, want wiki_page", eng.searchReq.Filter["type_kwd"])
+	if eng.searchReq.Filter["type_kwd"] != "wiki_page" || eng.searchReq.Filter["compile_kwd"] != "wiki" {
+		t.Errorf("expected only compiled wiki pages, got %v", eng.searchReq.Filter)
 	}
 	// SelectFields must project slug_kwd + source_chunk_ids (Infinity's default
 	// projection omits them), otherwise the page slug and P7 provenance are lost.
@@ -132,7 +132,7 @@ func TestEngineService_QueryPages_ArrayShapedFields(t *testing.T) {
 	ctx := t.Context()
 	eng := &fakeDocEngine{searchRows: []map[string]interface{}{
 		{
-			"id": "wiki/alpha", "kb_id": "kb1", "compile_kwd": "wiki_page",
+			"id": "wiki/alpha", "kb_id": "kb1", "compile_kwd": "wiki", "type_kwd": "wiki_page",
 			"doc_id": "d1", "docnm_kwd": []string{"Alpha"},
 			"content_with_weight": "content of wiki/alpha",
 			"slug_kwd":            []string{"entity/alpha"},
@@ -221,7 +221,7 @@ func TestEngineService_AvailableFor_BoundedExistenceSearch(t *testing.T) {
 	ctx := t.Context()
 	// A KB carrying wiki pages => AvailableFor true, and the request must be a
 	// bounded (Limit=1) search on the tenant index, filtered to
-	// compile_kwd="wiki_page" and the dataset KBs.
+	// compile_kwd="wiki" and type_kwd="wiki_page" and the dataset KBs.
 	eng := &fakeDocEngine{searchRows: []map[string]interface{}{
 		realEngineRow("wiki/p1", "kb1", "d1", "P", "p1", nil),
 	}}
@@ -238,8 +238,8 @@ func TestEngineService_AvailableFor_BoundedExistenceSearch(t *testing.T) {
 	if eng.searchReq.Limit != 1 {
 		t.Errorf("existence Limit = %d, want 1 (bounded)", eng.searchReq.Limit)
 	}
-	if f, ok := eng.searchReq.Filter["type_kwd"].(string); !ok || f != "wiki_page" {
-		t.Errorf("existence compile_kwd filter = %v, want wiki_page", eng.searchReq.Filter["type_kwd"])
+	if eng.searchReq.Filter["type_kwd"] != "wiki_page" || eng.searchReq.Filter["compile_kwd"] != "wiki" {
+		t.Errorf("expected only compiled wiki pages, got %v", eng.searchReq.Filter)
 	}
 	if !reflect.DeepEqual(eng.searchReq.KbIDs, []string{"kb1"}) {
 		t.Errorf("existence KbIDs = %v, want [kb1]", eng.searchReq.KbIDs)

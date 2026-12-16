@@ -128,7 +128,7 @@ func TestDeepReadSearchesEveryDatasetTenant(t *testing.T) {
 func TestCompiledProbeSearchesEveryDatasetTenant(t *testing.T) {
 	fe := &grepFakeEngine{}
 
-	if datasetsHaveCompiledKnowledge(sharedScopeCtx(), fe, []string{"kb-a", "kb-b"}) {
+	if datasetsHaveKnowledgeGraph(sharedScopeCtx(), fe, []string{"kb-a", "kb-b"}) {
 		t.Fatal("probe reported compiled knowledge for an empty result set")
 	}
 

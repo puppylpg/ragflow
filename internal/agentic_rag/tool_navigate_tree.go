@@ -36,10 +36,7 @@ import (
 // navigation tree.
 const navigateTreeToolName = "navigate_tree"
 
-const navigateTreeToolDescription = `Route a question to the documents most likely to hold the answer by descending the bound datasets' COMPILED NAVIGATION TREE (a topic->document outline built at compile time), then return the routed documents with their overall summaries.
-USE IT EARLY, before grep_chunks / search_*_chunks, when the corpus is large or you only have a TOPIC (not a distinctive verbatim phrase) — it points you at the right document(s) in ONE cheap call instead of scanning the whole corpus. It ROUTES; it does not read document content.
-Returns an XML <tree_navigation> document: a count attribute plus one <doc rank doc_id> element per routed document, each with a <summary> of that document's overall content. Feed those doc_ids to list_chunks (anchor_chunk_ids) to deep-read the routed documents.
-An empty result (<tree_navigation count="0" error="...">) means this dataset has NO compiled navigation tree (or this query routed to nothing) - the error attribute says which: "no compiled navigation tree" (structure absent - fall back to grep_chunks / search_bm25_chunks / search_semantic_chunks and do NOT retry it this round) or no attribute (structure exists, this query just missed - rephrase and retry, or fall back to the text tools).`
+const navigateTreeToolDescription = `Route a question to documents using only compiled knowledge tree (tree) summaries and nodes. Returns document IDs and labels in <tree_navigation>. PageIndex, mind maps and knowledge graphs are excluded. If no tree documents match, try a new query or an explicit text search.`
 
 // navigateTreeArgs is the JSON the model sends into InvokableRun.
 type navigateTreeArgs struct {
@@ -152,7 +149,7 @@ func (g *NavigateTreeTool) invokableRun(ctx context.Context, argumentsInJSON str
 		return "", fmt.Errorf("navigate_tree: %w", err)
 	}
 	if docScope != nil && len(docScope) == 0 {
-		return navTreeEmpty(navTreeReasonNoDoc, ""), nil
+		return navTreeEmpty(navTreeReasonNoDoc, "no matching tree documents"), nil
 	}
 	if len(datasetIDs) == 0 {
 		// Bound scope is empty: report no structure rather than reading outside
@@ -163,7 +160,7 @@ func (g *NavigateTreeTool) invokableRun(ctx context.Context, argumentsInJSON str
 	// The router IS the retrieval backend for this tool; it is always non-nil,
 	// and reports "no compiled tree" by returning a nil slice when no NavService
 	// is installed (treated exactly like a dataset without a tree).
-	router := nav.NewNavServiceRouter()
+	router := nav.NewNavServiceRouter("tree")
 	full := strings.TrimSpace(query + " " + strings.TrimSpace(args.Keywords))
 
 	var (
@@ -216,9 +213,8 @@ func (g *NavigateTreeTool) invokableRun(ctx context.Context, argumentsInJSON str
 		return navTreeEmpty(navTreeReasonNoStructure, "no compiled navigation tree"), nil
 	}
 	if len(ordered) == 0 {
-		// Structure exists but THIS query reached nothing: a query-level miss,
-		// carrying no error attribute (unlike infra/bad_args).
-		return navTreeEmpty(navTreeReasonNoDoc, ""), nil
+		// A query-level miss must not disable tree navigation for later turns.
+		return navTreeEmpty(navTreeReasonNoDoc, "no matching tree documents"), nil
 	}
 
 	if len(ordered) > navTreeMaxDocs {
@@ -226,9 +222,7 @@ func (g *NavigateTreeTool) invokableRun(ctx context.Context, argumentsInJSON str
 	}
 	if call := currentRetrieval(ctx); call != nil {
 		call.count("docs", len(ordered))
-		if len(ordered) > 0 {
-			call.artifact("dataset_nav")
-		}
+		call.artifact("tree")
 		for _, doc := range ordered {
 			call.preview("document", "", doc[1])
 		}

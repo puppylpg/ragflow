@@ -35,7 +35,10 @@ func (f fakeNavService) UpsertDoc(context.Context, nav.UpsertDocInput) error { r
 func (f fakeNavService) RemoveDoc(context.Context, string, string, string) error {
 	return nil
 }
-func (f fakeNavService) Search(ctx context.Context, tenantID, kbID, query string, embd []float32, docScope []string, topK int) ([]nav.NavHit, error) {
+func (f fakeNavService) Search(ctx context.Context, tenantID, kbID, query, kind string, embd []float32, docScope []string, topK int) ([]nav.NavHit, error) {
+	if kind != "tree" {
+		panic("navigate_tree did not restrict its search to the tree compiler")
+	}
 	if f.search != nil {
 		return f.search(ctx, tenantID, kbID, query, embd, docScope, topK)
 	}
@@ -155,7 +158,7 @@ func TestNavigateTreeToolNoTreeIsAHintNotAnError(t *testing.T) {
 }
 
 // TestNavigateTreeToolNoDocOnEmptyRoute: a structure that exists but routes to
-// nothing is a query-level miss carrying no error attribute.
+// nothing is a query-level miss and stays enabled.
 func TestNavigateTreeToolNoDocOnEmptyRoute(t *testing.T) {
 	installFakeNavService(t, fakeNavService{search: func(_ context.Context, _ string, _ string, _ string, _ []float32, _ []string, _ int) ([]nav.NavHit, error) {
 		return []nav.NavHit{}, nil // structure exists, nothing routed
@@ -169,8 +172,8 @@ func TestNavigateTreeToolNoDocOnEmptyRoute(t *testing.T) {
 	if !strings.Contains(out, `count="0"`) {
 		t.Fatalf("empty route must report count=0, got:\n%s", out)
 	}
-	if strings.Contains(out, `error="`) {
-		t.Errorf("a query-level miss must carry no error attribute, got:\n%s", out)
+	if !strings.Contains(out, `error="no matching tree documents"`) {
+		t.Errorf("a query-level miss must identify the requested product, got:\n%s", out)
 	}
 }
 

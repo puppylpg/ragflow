@@ -437,11 +437,11 @@ func (e *kgOutlineFakeEngine) Search(_ context.Context, req *enginetypes.SearchR
 func TestKgAdapterDocOutlineFallsBackToPerDocumentRows(t *testing.T) {
 	eng := &kgOutlineFakeEngine{
 		entityRows: []map[string]interface{}{{
-			"doc_id": "d1", "mention_count_int": 7,
+			"doc_id": "d1", "compile_kwd": "graph", "mention_count_int": 7,
 			"content_with_weight": `{"name":"Marie Curie","type":"person"}`,
 		}},
 		relationRows: []map[string]interface{}{{
-			"doc_id": "d1", "from_entity_kwd": "marie curie", "to_entity_kwd": "radium",
+			"doc_id": "d1", "compile_kwd": "graph", "from_entity_kwd": "marie curie", "to_entity_kwd": "radium",
 			"content_with_weight": `{"type":"discovered"}`,
 		}},
 	}
@@ -470,12 +470,12 @@ func TestKgAdapterDocOutlineFallsBackToPerDocumentRows(t *testing.T) {
 func TestKgAdapterDocOutlinePrefersThePanoramaRows(t *testing.T) {
 	eng := &kgOutlineFakeEngine{
 		graphRows: []map[string]interface{}{{
-			"doc_id": "d1",
+			"doc_id": "d1", "compile_kwd": "graph",
 			"content_with_weight": `{"entities":[{"name":"Hub","type":"org"}],` +
 				`"relations":[{"from":"Hub","to":"Leaf","type":"owns"}]}`,
 		}},
 		entityRows: []map[string]interface{}{{
-			"doc_id": "d1", "content_with_weight": `{"name":"Fallback","type":"other"}`,
+			"doc_id": "d1", "compile_kwd": "graph", "content_with_weight": `{"name":"Fallback","type":"other"}`,
 		}},
 	}
 	got, err := NewKgAdapter(eng).DocOutline(context.Background(), KgDocOutlineRequest{

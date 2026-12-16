@@ -20,6 +20,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 
@@ -44,7 +45,10 @@ func (f *navRoutingFake) UpsertDoc(context.Context, nav.UpsertDocInput) error { 
 func (f *navRoutingFake) RemoveDoc(context.Context, string, string, string) error {
 	return nil
 }
-func (f *navRoutingFake) Search(_ context.Context, _, _ string, query string, _ []float32, docScope []string, _ int) ([]nav.NavHit, error) {
+func (f *navRoutingFake) Search(_ context.Context, _, _ string, query, kind string, _ []float32, docScope []string, _ int) ([]nav.NavHit, error) {
+	if kind != "tree" {
+		return nil, fmt.Errorf("dataset_navigation_by_tree used %q", kind)
+	}
 	f.mu.Lock()
 	f.searched = append(f.searched, query)
 	f.scopes = append(f.scopes, append([]string(nil), docScope...))
@@ -200,55 +204,24 @@ func TestDatasetNavigation_HonorsDocScope(t *testing.T) {
 	}
 }
 
-// TestDatasetNavigation_DocScopeFiltersClusterFallback pins the fallback half:
-// when semantic routing finds nothing, the cluster walk must still not surface
-// out-of-scope documents (ListClusters/ListChildren take no scope, so the tool
-// filters the leaves itself — standing in for Python's _content_recall_docs).
-func TestDatasetNavigation_DocScopeFiltersClusterFallback(t *testing.T) {
+func TestDatasetNavigation_TreeMissDoesNotSearchOtherSources(t *testing.T) {
 	fake := &navRoutingFake{
-		clusters: []nav.NavNode{{Name: "c1"}},
-		children: map[string][]nav.NavNode{
-			"c1": {{DocID: "d1"}, {DocID: "out"}},
-		},
+		clusters: []nav.NavNode{{Name: "unrelated"}},
+		children: map[string][]nav.NavNode{"unrelated": {{DocID: "other-product"}}},
 	}
 	prev := nav.GetNavService()
 	nav.SetNavService(fake)
-	defer func() { nav.SetNavService(prev) }()
-
-	tool := NewDatasetNavigationByTree()
-	out, err := tool.InvokableRun(navTestContext(t), `{"topic":"X","dataset_ids":["kb1"],"doc_scope":["d1"]}`)
-	if err != nil {
-		t.Fatalf("InvokableRun: %v", err)
-	}
-	if docs := decodeNavDocs(t, out); len(docs) != 1 || docs[0] != "d1" {
-		t.Errorf("fallback docs = %v, want only the in-scope d1", docs)
-	}
-}
-
-// TestDatasetNavigation_RecallFallbackDisablesDenseFallback pins the agentic
-// half of the split on the content-recall tier: when the nav tree routes
-// nothing the tool recalls by chunk content, and the model reads those chunks
-// as evidence, so no dense-only rescue there either.
-func TestDatasetNavigation_RecallFallbackDisablesDenseFallback(t *testing.T) {
-	fake := &navRoutingFake{}
-	prevNav := nav.GetNavService()
-	nav.SetNavService(fake)
-	defer func() { nav.SetNavService(prevNav) }()
-
+	t.Cleanup(func() { nav.SetNavService(prev) })
 	prevSvc := GetRetrievalService()
 	svc := &capturingRetrievalService{}
 	SetRetrievalService(svc)
-	defer func() { SetRetrievalService(prevSvc) }()
-
-	tool := NewDatasetNavigationByTree()
-	if _, err := tool.InvokableRun(navTestContext(t), `{"topic":"X","dataset_ids":["kb1"]}`); err != nil {
-		t.Fatalf("InvokableRun: %v", err)
+	t.Cleanup(func() { SetRetrievalService(prevSvc) })
+	out, err := NewDatasetNavigationByTree().InvokableRun(navTestContext(t), `{"topic":"X","dataset_ids":["kb1"]}`)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if svc.req.Query == "" {
-		t.Fatal("content-recall tier was not exercised: the tool never reached the retrieval service")
-	}
-	if svc.req.AllowDenseFallback == nil || *svc.req.AllowDenseFallback {
-		t.Fatal("dataset navigation is agentic and must disable the dense fallback")
+	if svc.req.Query != "" || len(decodeNavDocs(t, out)) > 0 || !strings.Contains(out, "not_found") {
+		t.Fatalf("tree miss crossed product boundaries: %s", out)
 	}
 }
 

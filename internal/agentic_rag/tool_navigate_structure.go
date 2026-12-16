@@ -35,6 +35,8 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	einotool "github.com/cloudwego/eino/components/tool"
 	"github.com/cloudwego/eino/schema"
@@ -49,10 +51,9 @@ import (
 
 const navigateStructureToolName = "navigate_structure"
 
-const navigateStructureToolDescription = `Drill into documents' COMPILED STRUCTURE (the entity/relation outline built at compile time) and return a query-focused outline of where the answer sits, with chunk pointers you can pass to list_chunks to deep-read.
-Call it with just a query: it routes the query over the datasets' compiled navigation trees itself, so no prior navigate_tree call is needed. To drill ONE document the model already chose, pass the doc_id from a <tree_navigation> result; that path returns the document's internal structure (entities and how they relate).
-Returns an XML <structure_navigation> document: one <doc> element per readable structure, each with a <structure> outline of lines "- name (type): description [chunks: c1,c2]". Feed the chunk pointers to list_chunks (anchor_chunk_ids).
-An empty result (<structure_navigation count="0" error="...">) is a verdict, and the error attribute says which: "route first with navigate_tree" (no doc_id), "no documents in the conversation scope" (the turn is restricted to no documents), or "no compiled structure for this kind" (absent in THOSE documents - fall back to grep_chunks / search_*_chunks; the verdict is per document, so the tool stays available for other documents).`
+const navigateStructureToolDescription = `Look up ONE compiled document structure per call. The default is PageIndex. Use kind=mindmap for a mind map, tree for a knowledge tree, timeline for a timeline, or graph for a knowledge graph.
+Pass a query to rank documents within that product, or pass doc_id or doc_ids to read particular documents. A missing product returns an empty result without searching other products.
+The returned <structure_navigation> includes a focused outline and source chunk pointers. Use list_chunks to verify the original text.`
 
 // navigateStructureArgs is the JSON the model sends into InvokableRun.
 type navigateStructureArgs struct {
@@ -63,25 +64,6 @@ type navigateStructureArgs struct {
 	Keywords   string   `json:"keywords,omitempty"`
 	DatasetIDs []string `json:"dataset_ids,omitempty"`
 }
-
-// Compiled-structure shape / kind constants, mirroring the harness navigation
-// contract so the model sees the same signal shape.
-var (
-	// catalogKinds is the default structure-kind set read when kind is omitted.
-	// It accepts the catalog/timeline shapes AND the raw graph/entity/relation
-	// shapes so the default "show me this document's structure" reads every
-	// compiled-shape row instead of silently dropping graph blobs.
-	catalogKinds = map[string]bool{
-		"tree": true, "timeline": true, "page_index": true, "pageindex": true,
-		"graph": true, "entity": true, "relation": true, "knowledge_graph": true,
-	}
-	mindmapKinds = map[string]bool{"mindmap": true, "mind_map": true}
-	// shapeKwds are the knowledge_graph_kwd ROW SHAPES a compiled structure can
-	// be written as. Reading BOTH the compact "graph" blob and the per-entity /
-	// per-relation rows is required: otherwise navigation silently returns EMPTY
-	// for datasets compiled into per-entity/relation rows rather than a graph blob.
-	shapeKwds = []string{"graph", "entity", "relation"}
-)
 
 // Drill-down bounds (mirroring the harness _STRUCT_* limits).
 const (
@@ -99,28 +81,28 @@ const (
 // documents instead of one chosen by the model.
 const navQueryRouteDocs = 3
 
-// navStructureRoute resolves candidate doc_ids for a query when the caller
-// supplied no doc_id. It is the same navigation-tree router navigate_tree uses,
-// so a query-only call and the explicit two-step path rank documents identically.
-var navStructureRoute = func(ctx context.Context, tenantID, kbID, query string, docScope []string, limit int) ([][2]string, error) {
-	return nav.NewNavServiceRouter().Route(ctx, tenantID, kbID, query, docScope, limit)
+// Rank only documents that carry the requested compilation kind.
+var navStructureRoute = func(ctx context.Context, tenantID, kbID, query, kind string, docScope []string, limit int) ([][2]string, error) {
+	return nav.NewNavServiceRouter(kind).Route(ctx, tenantID, kbID, query, docScope, limit)
 }
 
 // routeDocIDsForQuery routes the query across the bound datasets and returns the
 // top doc_ids, deduped across datasets and capped at limit. docScope is pushed
 // into the route so the ranking budget is spent inside the turn's documents.
-func routeDocIDsForQuery(ctx context.Context, query string, datasetIDs, docScope []string, limit int) []string {
+func routeDocIDsForQuery(ctx context.Context, query, kind string, datasetIDs, docScope []string, limit int) ([]string, error) {
 	if limit <= 0 {
 		limit = navQueryRouteDocs
 	}
 	seen := map[string]bool{}
 	var out []string
+	var lastErr error
 	// Each dataset routes in its own tenant index (a shared dataset lives in the
 	// sharing tenant, not the conversation's).
 	tenants := DatasetTenants(ctx, datasetIDs)
 	for _, kbID := range datasetIDs {
-		routed, err := navStructureRoute(ctx, tenants[kbID], kbID, query, docScope, limit)
+		routed, err := navStructureRoute(ctx, tenants[kbID], kbID, query, kind, docScope, limit)
 		if err != nil {
+			lastErr = err
 			common.DebugCtx(ctx, "navigate_structure: query route failed",
 				zap.String("kb_id", kbID), zap.Error(err))
 			continue
@@ -133,11 +115,14 @@ func routeDocIDsForQuery(ctx context.Context, query string, datasetIDs, docScope
 			seen[did] = true
 			out = append(out, did)
 			if len(out) >= limit {
-				return out
+				return out, nil
 			}
 		}
 	}
-	return out
+	if len(out) == 0 && lastErr != nil {
+		return nil, lastErr
+	}
+	return out, nil
 }
 
 // structureRel is a parent->child relation of a compiled structure hierarchy.
@@ -167,6 +152,7 @@ type structureRow struct {
 	DocumentName      string
 	TemplateKind      string
 	KnowledgeGraphKwd string
+	SourceChunkIDs    []string
 	Content           string
 }
 
@@ -175,7 +161,7 @@ type structureRow struct {
 // is installed (or the engine is available) navigate_structure reports
 // EMPTY/no_structure, falling through to the text tools.
 type structureReader interface {
-	ReadStructure(ctx context.Context, tenantID, kbID, docID string) ([]structureRow, error)
+	ReadStructure(ctx context.Context, tenantID, kbID, docID, kind string) ([]structureRow, error)
 }
 
 var structReaderInst structureReader
@@ -197,33 +183,37 @@ func getStructureReader() structureReader {
 // scoped to ONE document (the tool already knows which document to drill).
 type engineStructureReader struct{}
 
-func (engineStructureReader) ReadStructure(ctx context.Context, tenantID, kbID, docID string) ([]structureRow, error) {
+func (engineStructureReader) ReadStructure(ctx context.Context, tenantID, kbID, docID, kind string) ([]structureRow, error) {
 	de := engine.Get()
 	if de == nil {
 		return nil, nil
 	}
 	req := &enginetypes.SearchRequest{
-		IndexNames:         IndexNamesFor(ctx, []string{kbID}),
-		KbIDs:              []string{kbID},
-		SelectFields:       []string{"content_with_weight", "docnm_kwd", "compile_kwd", "compilation_template_kind_kwd", "type_kwd", "knowledge_graph_kwd"},
-		Filter:             map[string]interface{}{"doc_id": []string{docID}, "knowledge_graph_kwd": shapeKwds},
+		IndexNames:   IndexNamesFor(ctx, []string{kbID}),
+		KbIDs:        []string{kbID},
+		SelectFields: []string{"content_with_weight", "docnm_kwd", "source_chunk_ids", "compile_kwd", "compilation_template_kind_kwd", "type_kwd", "knowledge_graph_kwd"},
+		Filter: map[string]interface{}{
+			"doc_id": []string{docID}, "scope_kwd": "doc", "compile_kwd": kind,
+			"knowledge_graph_kwd": []string{"graph", "entity", "relation"},
+		},
 		Limit:              3000,
 		IncludeUnavailable: true,
 	}
 	res, err := de.Search(ctx, req)
-	if err != nil {
+	if err != nil || res == nil {
 		return nil, err
 	}
 	rows := make([]structureRow, 0, len(res.Chunks))
 	for _, row := range res.Chunks {
-		kg, _ := row["type_kwd"].(string)
+		kg := common.FirstEngineString(row["type_kwd"])
 		if kg == "" {
-			kg, _ = row["knowledge_graph_kwd"].(string)
+			kg = common.FirstEngineString(row["knowledge_graph_kwd"])
 		}
 		sr := structureRow{
 			DocumentName:      common.FirstEngineString(row["docnm_kwd"]),
 			TemplateKind:      enginetypes.CompilationKind(row),
 			KnowledgeGraphKwd: kg,
+			SourceChunkIDs:    navStringList(row["source_chunk_ids"]),
 			Content:           fmt.Sprint(row["content_with_weight"]),
 		}
 		rows = append(rows, sr)
@@ -259,47 +249,13 @@ func navStringList(v any) []string {
 	return nil
 }
 
-// normalizeKindKey applies the API's kind normalization (page_index / graph ->
-// timeline, mind_map -> mindmap).
-func normalizeKindKey(kind string) string {
-	switch strings.ToLower(kind) {
-	case "page_index", "graph":
-		return "timeline"
-	case "mind_map":
-		return "mindmap"
-	}
-	return strings.ToLower(kind)
-}
-
-// rowKind derives the normalized structure kind from a compiled-structure row,
-// using its knowledge_graph_kwd (the row SHAPE: graph / entity / relation) or,
-// failing that, its compilation template kind. This is what keeps a "graph"
-// blob from being filtered out as the wrong kind.
-func rowKind(row structureRow) string {
-	kind := row.KnowledgeGraphKwd
-	if kind == "" {
-		kind = row.TemplateKind
-	}
-	return normalizeKindKey(kind)
-}
-
-// parseCompiledStructure merges the two row shapes (graph blob / per-entity /
-// per-relation) into entities / relations, mirroring _query in navigation.py.
-func parseCompiledStructure(rows []structureRow, kinds []string) ([]map[string]any, []map[string]any, []string) {
-	want := map[string]bool{}
-	for _, k := range kinds {
-		if k != "" {
-			// Normalize the requested kind the same way rowKind normalizes the
-			// row's own: without this "graph" (which rowKind maps to "timeline")
-			// would be filtered out before its entities/relations are parsed.
-			want[normalizeKindKey(k)] = true
-		}
-	}
+// The storage shape identifies how to parse a row. Only its compilation kind
+// identifies which tool can use it, including compact graph-shaped PageIndex rows.
+func parseCompiledStructure(rows []structureRow, kind string) ([]map[string]any, []map[string]any, string) {
 	var entities, relations []map[string]any
-	var sources []string
+	var title string
 	for _, row := range rows {
-		kind := rowKind(row)
-		if len(want) > 0 && !want[kind] {
+		if row.TemplateKind != kind || kind == "" {
 			continue
 		}
 		graph, ok := decodeJSONObject(row.Content)
@@ -312,16 +268,19 @@ func parseCompiledStructure(rows []structureRow, kinds []string) ([]map[string]a
 			entities = append(entities, objectList(graph["entities"])...)
 			relations = append(relations, objectList(graph["relations"])...)
 		case "entity":
+			if len(row.SourceChunkIDs) > 0 {
+				graph["source_chunk_ids"] = row.SourceChunkIDs
+			}
 			entities = append(entities, graph)
 		case "relation":
 			relations = append(relations, graph)
 		}
 		// A row's graph/entity/relation shape does not identify the compiler.
-		if len(entities)+len(relations) > before && row.TemplateKind != "" {
-			sources = append(sources, row.TemplateKind)
+		if len(entities)+len(relations) > before && title == "" {
+			title = row.DocumentName
 		}
 	}
-	return entities, relations, sources
+	return entities, relations, title
 }
 
 // structureGraphFromRaw maps what parseCompiledStructure returns onto the typed
@@ -336,15 +295,7 @@ func structureGraphFromRaw(rawEntities, rawRels []map[string]any) ([]structureNo
 		}
 		typ, _ := e["type"].(string)
 		desc, _ := e["description"].(string)
-		n := structureNode{name: name, nodeType: typ, desc: desc}
-		if ids, ok := e["source_chunk_ids"].([]interface{}); ok {
-			for _, id := range ids {
-				if s, ok := id.(string); ok && s != "" {
-					n.sourceChunkIDs = append(n.sourceChunkIDs, s)
-				}
-			}
-		}
-		out = append(out, n)
+		out = append(out, structureNode{name: name, nodeType: typ, desc: desc, sourceChunkIDs: navStringList(e["source_chunk_ids"])})
 	}
 	var rels []structureRel
 	for _, r := range rawRels {
@@ -361,30 +312,12 @@ func structureGraphFromRaw(rawEntities, rawRels []map[string]any) ([]structureNo
 	return out, rels
 }
 
-// queryTerms mirrors navigation.py's regex tokenizer: lowercase coarse word
-// tokens of length >= 2 (the BM25-ish keyword signal).
+// queryTerms keeps Unicode words, including Chinese names in the outline.
 func queryTerms(q string) []string {
-	if q == "" {
-		return nil
-	}
-	lower := strings.ToLower(q)
-	var out []string
-	var cur []byte
-	for i := 0; i < len(lower); i++ {
-		c := lower[i]
-		if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' {
-			cur = append(cur, c)
-			continue
-		}
-		if len(cur) >= 2 {
-			out = append(out, string(cur))
-		}
-		cur = cur[:0]
-	}
-	if len(cur) >= 2 {
-		out = append(out, string(cur))
-	}
-	return out
+	terms := strings.FieldsFunc(strings.ToLower(q), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '_'
+	})
+	return slices.DeleteFunc(terms, func(s string) bool { return utf8.RuneCountInString(s) < 2 })
 }
 
 // nodeRelevance mirrors _node_relevance: how many query terms occur in a node's
@@ -634,7 +567,7 @@ func renderTocDrilldown(query string, nodes []structureNode, rels []structureRel
 	for n := range keptNames {
 		d := 0
 		cur := parents[n]
-		for cur != "" && keptNames[cur] {
+		for cur != "" && keptNames[cur] && d < structMaxDepth {
 			d++
 			cur = parents[cur]
 		}
@@ -691,19 +624,18 @@ func structureDocSegment(docID string, rank, entities, relations int, outline st
 // empty result (no doc carried a structure) reports no_structure.
 func navigateStructures(ctx context.Context, tenantID string, query string, docIDs, datasetIDs []string, kind string, reader structureReader) string {
 	if len(docIDs) == 0 {
-		return navStructEmpty("route first with navigate_tree")
+		return navStructEmpty("no matching document for " + kind)
 	}
-	kinds := structureKindsFor(kind)
 	var segs []string
 	for _, did := range docIDs {
-		outline, entities, relations, ok := readStructureDocCore(ctx, tenantID, query, did, kinds, datasetIDs, reader)
+		outline, entities, relations, ok := readStructureDocCore(ctx, tenantID, query, did, kind, datasetIDs, reader)
 		if !ok {
 			continue
 		}
 		segs = append(segs, structureDocSegment(did, len(segs)+1, entities, relations, outline))
 	}
 	if len(segs) == 0 {
-		return navStructEmpty("no compiled structure for this kind")
+		return navStructEmpty("no compiled structure for " + kind)
 	}
 	parts := append([]string{
 		fmt.Sprintf(`<structure_navigation count="%d" query="%s" kind="%s">`, len(segs), xmlEscape(query), xmlEscape(kind)),
@@ -712,34 +644,20 @@ func navigateStructures(ctx context.Context, tenantID string, query string, docI
 	return strings.Join(parts, "\n")
 }
 
-// kindListOf flattens the requested structure kinds into the sorted list the
-// structure reader parses. Rows are selected by compile_kwd, so every read needs
-// it.
-func kindListOf(kinds map[string]bool) []string {
-	out := make([]string, 0, len(kinds))
-	for k := range kinds {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
-}
-
 // readStructureDocCore reads ONE document's compiled structure of the requested
 // kind and drills it toward the query. It returns the rendered outline, the
 // entity/relation counts, and whether the document carried a structure at all.
-func readStructureDocCore(ctx context.Context, tenantID, query, docID string, kinds map[string]bool, datasetIDs []string, reader structureReader) (string, int, int, bool) {
+func readStructureDocCore(ctx context.Context, tenantID, query, docID, kind string, datasetIDs []string, reader structureReader) (string, int, int, bool) {
 	if query == "" || docID == "" {
 		return "", 0, 0, false
 	}
-	kindList := kindListOf(kinds)
 
 	var nodes []structureNode
 	var rels []structureRel
 	var title string
-	var artifacts []string
-	read := false
+
 	for _, kbID := range datasetIDs {
-		rows, err := reader.ReadStructure(ctx, tenantID, kbID, docID)
+		rows, err := reader.ReadStructure(ctx, tenantID, kbID, docID, kind)
 		if err != nil {
 			common.DebugCtx(ctx, "navigate_structure: read failed",
 				zap.String("kb_id", kbID), zap.String("doc_id", docID), zap.Error(err))
@@ -748,57 +666,49 @@ func readStructureDocCore(ctx context.Context, tenantID, query, docID string, ki
 		if len(rows) == 0 {
 			continue
 		}
-		read = true
-		entities, relations, sources := parseCompiledStructure(rows, kindList)
+		entities, relations, name := parseCompiledStructure(rows, kind)
 		es, rs := structureGraphFromRaw(entities, relations)
-		if len(es)+len(rs) > 0 {
-			artifacts = append(artifacts, sources...)
-			if title == "" {
-				title = rows[0].DocumentName
-			}
+		if title == "" {
+			title = name
 		}
 		nodes = append(nodes, es...)
 		rels = append(rels, rs...)
 	}
-	if !read || len(nodes) == 0 {
+	if len(nodes) == 0 {
 		return "", 0, 0, false
 	}
-	loader := func(ids []string) []chunkWithText { return structureNodeLoader(ctx, datasetIDs, ids) }
+	loader := func(ids []string) []chunkWithText { return structureNodeLoader(ctx, datasetIDs, docID, ids) }
 	outline := renderTocDrilldown(query, nodes, rels, loader)
 	if call := currentRetrieval(ctx); call != nil {
 		call.count("docs", 1)
 		call.count("entities", len(nodes))
 		call.count("relations", len(rels))
-		for _, source := range artifacts {
-			call.artifact(source)
-		}
-		if len(call.Artifacts) == 0 {
-			call.artifact("catalog")
-		}
+		call.artifact(kind)
 		call.outline(title, outline)
 	}
 	return outline, len(nodes), len(rels), true
 }
 
 // structureNodeLoader fetches chunk texts by id for the drill-down snippet pass.
-func structureNodeLoader(ctx context.Context, datasetIDs, ids []string) []chunkWithText {
+func structureNodeLoader(ctx context.Context, datasetIDs []string, docID string, ids []string) []chunkWithText {
 	de := engine.Get()
 	if de == nil || len(ids) == 0 {
 		return nil
 	}
 	req := &enginetypes.SearchRequest{
 		IndexNames:   IndexNamesFor(ctx, datasetIDs),
+		KbIDs:        datasetIDs,
 		SelectFields: []string{"content_with_weight", "docnm_kwd", "doc_id", "id"},
-		Filter:       map[string]interface{}{"id": ids},
+		Filter:       map[string]interface{}{"id": ids, "doc_id": docID, "available_int": 1, "must_not": map[string]interface{}{"exists": "compile_kwd"}},
 		Limit:        len(ids),
 	}
 	res, err := de.Search(ctx, req)
-	if err != nil {
+	if err != nil || res == nil {
 		return nil
 	}
 	out := make([]chunkWithText, 0, len(res.Chunks))
 	for _, c := range res.Chunks {
-		id := fmt.Sprint(c["id"])
+		id := common.FirstEngineString(c["id"])
 		if id == "" {
 			continue
 		}
@@ -807,33 +717,22 @@ func structureNodeLoader(ctx context.Context, datasetIDs, ids []string) []chunkW
 	return out
 }
 
+// structureScope returns the single public scope shown in retrieval traces.
+// "catalog" is the API's default PageIndex lookup.
 func structureScope(kind string) string {
-	switch strings.TrimSpace(strings.ToLower(kind)) {
+	switch strings.ToLower(strings.TrimSpace(kind)) {
+	case "", "catalog", "page_index", "pageindex", "page-index":
+		return "page_index"
 	case "mindmap", "mind_map", "concept":
 		return "mindmap"
-	case "graph", "kg", "entity", "ontology":
+	case "graph", "knowledge_graph", "kg", "entity", "ontology":
 		return "graph"
+	case "tree":
+		return "tree"
+	case "timeline":
+		return "timeline"
 	default:
-		return "catalog"
-	}
-}
-
-func structureKindsFor(kind string) map[string]bool {
-	switch structureScope(kind) {
-	case "mindmap":
-		out := make(map[string]bool, len(mindmapKinds))
-		for kk := range mindmapKinds {
-			out[kk] = true
-		}
-		return out
-	case "graph":
-		return map[string]bool{"graph": true, "ontology": true, "entity": true, "raptor": true}
-	default:
-		out := make(map[string]bool, len(catalogKinds))
-		for kk := range catalogKinds {
-			out[kk] = true
-		}
-		return out
+		return ""
 	}
 }
 
@@ -954,7 +853,8 @@ func (g *NavigateStructureTool) Info(_ context.Context) (*schema.ToolInfo, error
     },
     "kind": {
       "type": "string",
-      "description": "Optional structure kind to read: \"catalog\" (default, tree/page_index/timeline), \"mindmap\", or \"graph\"/\"kg\"/\"entity\"/\"ontology\"."
+      "description": "Select exactly one product. Default: page_index. catalog also selects PageIndex only.",
+      "enum": ["page_index","catalog","mindmap","tree","graph","timeline"]
     },
     "keywords": {
       "type": "string",
@@ -991,6 +891,10 @@ func (g *NavigateStructureTool) invokableRun(ctx context.Context, argumentsInJSO
 	if err := json.Unmarshal([]byte(argumentsInJSON), &args); err != nil {
 		return "", fmt.Errorf("navigate_structure: parse arguments: %w", err)
 	}
+	kind := enginetypes.CanonicalCompilationKind(structureScope(args.Kind))
+	if kind == "" {
+		return "", fmt.Errorf("navigate_structure: unsupported compilation kind")
+	}
 	query := strings.TrimSpace(args.Query)
 	if query == "" {
 		return "", fmt.Errorf("navigate_structure: query is required and must be a non-empty string")
@@ -998,7 +902,7 @@ func (g *NavigateStructureTool) invokableRun(ctx context.Context, argumentsInJSO
 	// Entry trace: logged BEFORE the enablement check and the backend call, so
 	// the tool-usage gate can tell "never called" from "called and bailed out".
 	common.InfoCtx(ctx, "agentic_rag: navigate_structure called",
-		zap.String("query", query), zap.String("kind", args.Kind),
+		zap.String("query", query), zap.String("kind", kind),
 		zap.Int("docs", len(args.DocIDs)))
 	if !navToolEnabled(ctx, navigateStructureToolName) {
 		// Marked unavailable for this conversation (bound datasets have no
@@ -1040,9 +944,12 @@ func (g *NavigateStructureTool) invokableRun(ctx context.Context, argumentsInJSO
 	// spent inside the turn's documents.
 	routedByQuery := false
 	if len(docIDs) == 0 {
-		docIDs = routeDocIDsForQuery(ctx, text, datasetIDs, docScope, navQueryRouteDocs)
+		docIDs, err = routeDocIDsForQuery(ctx, text, kind, datasetIDs, docScope, navQueryRouteDocs)
+		if err != nil {
+			return "", fmt.Errorf("navigate_structure: route failed: %w", err)
+		}
 		if len(docIDs) == 0 {
-			return navStructEmpty("route first with navigate_tree"), nil
+			return navStructEmpty("no matching document for " + kind), nil
 		}
 		routedByQuery = true
 	}
@@ -1050,7 +957,7 @@ func (g *NavigateStructureTool) invokableRun(ctx context.Context, argumentsInJSO
 		docIDs = docIDs[:10]
 	}
 
-	out := navigateStructures(ctx, g.tenantID, text, docIDs, datasetIDs, args.Kind, reader)
+	out := navigateStructures(ctx, g.tenantID, text, docIDs, datasetIDs, kind, reader)
 	// Per-call INFO: the tool-usage gate (kg_tool_calls) is read off the server
 	// log, so a graph tool that rendered a structure without leaving a line here
 	// cannot be told from one that was never called.

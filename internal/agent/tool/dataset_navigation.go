@@ -20,38 +20,20 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"sort"
 	"strings"
 
 	einotool "github.com/cloudwego/eino/components/tool"
 	"github.com/cloudwego/eino/schema"
-	"go.uber.org/zap"
-
-	"ragflow/internal/common"
 	"ragflow/internal/dao"
 	"ragflow/internal/permission"
 	"ragflow/internal/service/nav"
-)
-
-// Content-recall fallback tunables, mirroring Python _content_recall_docs
-// (navigation.py:387-394, :539, :547-549).
-const (
-	// datasetNavRecallTopN is _NAV_RECALL_TOP_N: chunk candidates fetched
-	// before doc aggregation.
-	datasetNavRecallTopN = 40
-	// datasetNavRecallMinScore is the literal similarity_threshold Python
-	// passes (:548).
-	datasetNavRecallMinScore = 0.2
-	// datasetNavRecallVectorWeight is the hybrid vector blend Python hardcodes
-	// when an embedder exists (:539): `vector_weight = 0.3 if embd_mdl else 0`.
-	datasetNavRecallVectorWeight = 0.3
 )
 
 // datasetNavigationToolName mirrors Python's dataset_navigation_by_tree router
 // tool. It navigates the dataset nav tree and returns the doc_ids to read.
 const datasetNavigationToolName = "dataset_navigation_by_tree"
 
-const datasetNavigationToolDescription = "Navigate a dataset's navigation tree by topic and return the document ids that are likely relevant."
+const datasetNavigationToolDescription = "Find relevant document IDs by searching only compiled knowledge trees (tree)."
 
 // datasetNavigationArgs is the JSON schema the model sends into InvokableRun.
 type datasetNavigationArgs struct {
@@ -74,9 +56,7 @@ type datasetNavigationResult struct {
 // datasetNavigationDefaultMaxDocs caps the number of doc_ids returned.
 const datasetNavigationDefaultMaxDocs = 8
 
-// DatasetNavigationByTree is the dataset-navigation router tool. Minimal closed
-// loop: one-level drill-down from the root clusters and deduplicated doc ids
-// (max MaxDocs). LLM-guided multi-level selection is deferred.
+// DatasetNavigationByTree ranks documents using compiled tree nodes and summaries.
 type DatasetNavigationByTree struct {
 	defaults datasetNavigationArgs
 }
@@ -146,12 +126,7 @@ func (d *DatasetNavigationByTree) InvokableRun(ctx context.Context, argumentsInJ
 	// The topic is the routing signal — we must not return arbitrary doc ids.
 	query := strings.TrimSpace(args.Topic + " " + args.Keywords)
 
-	// Honor the supplied doc scope. Python's dataset_navigation_by_tree threads
-	// tools.scoped_doc_ids(doc_scope) into BOTH its tree walk and its
-	// content-recall fallback; the canvas context carries no session scope, so
-	// only the caller-supplied scope applies here. It is enforced in collect()
-	// rather than only at the Search call, because the cluster-walk fallback's
-	// ListClusters/ListChildren take no scope argument.
+	// Push the document scope into retrieval and recheck returned IDs.
 	docScope := compactStrings(args.DocScope)
 	scopeSet := make(map[string]struct{}, len(docScope))
 	for _, id := range docScope {
@@ -181,108 +156,21 @@ func (d *DatasetNavigationByTree) InvokableRun(ctx context.Context, argumentsInJ
 		docs = append(docs, id)
 	}
 
-	// Primary: semantic search over each dataset's nav tree. The scope is
-	// forwarded so the service also trims each cluster's returned coverage to it
-	// (a cluster that merely OVERLAPS the scope must not surface extra docs).
+	// Missing tree data must stay a miss. Text and other compilers have their own tools.
 	for _, datasetID := range datasetIDs {
-		hits, err := ns.Search(ctx, tenantID, datasetID, query, nil, docScope, maxDocs)
+		hits, err := ns.Search(ctx, tenantID, datasetID, query, "tree", nil, docScope, maxDocs)
 		if err != nil {
-			continue
+			return "", fmt.Errorf("dataset navigation: %w", err)
 		}
 		for _, h := range hits {
-			collect(h.DocID)
-			for _, id := range h.DocIDs {
-				collect(id)
+			if h.Type == nav.TypeNavDoc {
+				collect(h.DocID)
 			}
 		}
 		if len(docs) >= maxDocs {
 			break
 		}
 	}
-
-	// Fallback 1 — content recall (Python _content_recall_docs,
-	// navigation.py:514-565, the miss-tier of dataset_navigation_by_tree): when
-	// no compiled tree routed — the nav rows do not exist or matched nothing —
-	// recall documents by chunk CONTENT. A plain hybrid retrieval runs over the
-	// datasets' chunk index and the hits aggregate to docs most-hit-first: a
-	// question matching detail that only lives in a document BODY never appears
-	// in the tree, so the retrieval that reads real chunk text is what catches
-	// it. The caller's doc scope is forwarded as DocScope (Python forwards it
-	// as doc_ids to the retrieval), and collect()'s inScope still applies.
-	if len(docs) == 0 {
-		threshold := datasetNavRecallMinScore
-		keywordsWeight := 1 - datasetNavRecallVectorWeight
-		chunks, err := GetRetrievalService().Search(ctx, dao.DB, RetrievalRequest{
-			Query:                    query,
-			DatasetIDs:               datasetIDs,
-			TopN:                     datasetNavRecallTopN,
-			SimilarityThreshold:      &threshold,
-			KeywordsSimilarityWeight: &keywordsWeight,
-			TenantID:                 tenantID,
-			DocScope:                 docScope,
-			RetrievalFrom:            "dataset",
-			// Agentic, so no dense-only rescue.
-			AllowDenseFallback: new(false),
-		})
-		if err != nil {
-			common.Warn("dataset navigation: content-recall retrieval failed", zap.Error(err))
-		} else {
-			// Python :557-563 — the retrieval's doc_aggs read in order; the ES
-			// aggregation orders by hit count descending, so the same order is
-			// derived from the flat chunk hits here.
-			order := []string{}
-			counts := map[string]int{}
-			for _, c := range chunks {
-				did := strings.TrimSpace(c.DocumentID)
-				if did == "" {
-					continue
-				}
-				if _, ok := counts[did]; !ok {
-					order = append(order, did)
-				}
-				counts[did]++
-			}
-			sort.SliceStable(order, func(i, j int) bool { return counts[order[i]] > counts[order[j]] })
-			common.Info("dataset navigation: content recall found candidates", zap.Int("docs", len(order)))
-			for _, did := range order {
-				collect(did)
-			}
-		}
-	}
-
-	// Fallback 2 — Go-only last resort: if even content recall found nothing
-	// (e.g. no retrieval service wired), walk the root clusters so the tool
-	// still returns a useful (if coarse) doc set. Python has no such tier — its
-	// walk ends at content recall — and this one applies no relevance signal
-	// beyond cluster order, so it must stay BEHIND the recall tier. The scope
-	// still applies — collect() filters these leaves.
-	if len(docs) == 0 {
-		for _, datasetID := range datasetIDs {
-			clusters, _, err := ns.ListClusters(ctx, tenantID, datasetID, "", 0, 100)
-			if err != nil {
-				continue
-			}
-			for _, c := range clusters {
-				children, _, err := ns.ListChildren(ctx, tenantID, datasetID, c.Name, "", 0, 100)
-				if err != nil {
-					continue
-				}
-				for _, ch := range children {
-					collect(ch.DocID)
-					if len(docs) >= maxDocs {
-						break
-					}
-				}
-				if len(docs) >= maxDocs {
-					break
-				}
-			}
-			if len(docs) >= maxDocs {
-				break
-			}
-		}
-	}
-
 	if len(docs) == 0 {
 		return datasetNavigationJSON(datasetNavigationResult{NotFound: true}), nil
 	}

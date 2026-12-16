@@ -25,6 +25,7 @@ import (
 // controlled hit list, so a test can assert the router forwards the ceiling and
 // routes only document leaves.
 type scopeRecordingNav struct {
+	kind  string
 	scope []string
 	hits  []NavHit
 }
@@ -33,7 +34,8 @@ func (f *scopeRecordingNav) UpsertDoc(context.Context, UpsertDocInput) error { r
 func (f *scopeRecordingNav) RemoveDoc(context.Context, string, string, string) error {
 	return nil
 }
-func (f *scopeRecordingNav) Search(_ context.Context, _, _ string, _ string, _ []float32, docScope []string, _ int) ([]NavHit, error) {
+func (f *scopeRecordingNav) Search(_ context.Context, _, _ string, _ string, kind string, _ []float32, docScope []string, _ int) ([]NavHit, error) {
+	f.kind = kind
 	f.scope = append([]string(nil), docScope...)
 	return f.hits, nil
 }
@@ -68,9 +70,12 @@ func TestNavServiceRouter_ForwardsDocScopeAndRoutesLeavesOnly(t *testing.T) {
 	SetNavService(fake)
 	defer SetNavService(prev)
 
-	routed, err := NewNavServiceRouter().Route(t.Context(), "t1", "kb1", "rocket propulsion", []string{"d1"}, 5)
+	routed, err := NewNavServiceRouter("page_index").Route(t.Context(), "t1", "kb1", "rocket propulsion", []string{"d1"}, 5)
 	if err != nil {
 		t.Fatalf("Route: %v", err)
+	}
+	if fake.kind != "page_index" {
+		t.Fatalf("wrong compilation kind %q", fake.kind)
 	}
 	if len(fake.scope) != 1 || fake.scope[0] != "d1" {
 		t.Errorf("Search doc scope = %v, want [d1] (the router must not drop the ceiling)", fake.scope)
@@ -88,7 +93,7 @@ func TestNavServiceRouter_NilServiceMeansNoTree(t *testing.T) {
 	SetNavService(nil)
 	defer SetNavService(prev)
 
-	routed, err := NewNavServiceRouter().Route(t.Context(), "t1", "kb1", "q", nil, 5)
+	routed, err := NewNavServiceRouter("page_index").Route(t.Context(), "t1", "kb1", "q", nil, 5)
 	if err != nil {
 		t.Fatalf("Route: %v", err)
 	}

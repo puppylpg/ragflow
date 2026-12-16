@@ -53,6 +53,9 @@ const nodeCanvasObjectMode = () => 'after' as const;
 function ArtifactForceGraph<TNodeValue = IArtifactGraphEntity>({
   data,
   show = true,
+  directed = false,
+  minLabelPixels,
+  legendClassName,
   onNodeClick,
   mapNodeToValue = defaultMapNodeToValue as (
     node: IArtifactGraphEntity,
@@ -96,7 +99,8 @@ function ArtifactForceGraph<TNodeValue = IArtifactGraphEntity>({
     getLinkColor,
     getLinkWidth,
     paintNode,
-  } = useGraphHighlight(containerRef, pinnedNode);
+    clearLabels,
+  } = useGraphHighlight(containerRef, pinnedNode, minLabelPixels);
 
   useEffect(() => {
     hasFittedRef.current = false;
@@ -156,13 +160,18 @@ function ArtifactForceGraph<TNodeValue = IArtifactGraphEntity>({
           onNodeClick={handleNodeClick}
           onNodeHover={handleNodeHover}
           nodeCanvasObject={paintNode}
+          onRenderFramePre={minLabelPixels ? clearLabels : undefined}
           nodeCanvasObjectMode={nodeCanvasObjectMode}
           linkColor={getLinkColor}
           linkWidth={getLinkWidth}
           linkLabel={getLinkLabel}
+          linkDirectionalArrowLength={directed ? 3 : 0}
+          linkDirectionalArrowRelPos={0.72}
+          linkCurvature={directed ? 0.12 : 0}
         />
       )}
       <ArtifactGraphLegend
+        className={legendClassName}
         nodes={graphData.nodes}
         linkCount={graphData.links.length}
       />

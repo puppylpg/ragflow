@@ -39,6 +39,7 @@ type RetrievalResult struct {
 
 // RetrievalStep describes a single corpus or web lookup, not a model decision.
 type RetrievalStep struct {
+	Graph     *RetrievalGraph   `json:"graph,omitempty"`
 	Tool      string            `json:"tool"`
 	Query     string            `json:"query,omitempty"`
 	Scope     string            `json:"scope,omitempty"`
@@ -79,6 +80,7 @@ func (t *RetrievalTrace) Snapshot() []RetrievalStep {
 		if step.Status == "" {
 			continue
 		}
+		step.Graph = step.Graph.clone()
 		step.Counts = maps.Clone(step.Counts)
 		step.Artifacts = slices.Clone(step.Artifacts)
 		step.Results = slices.Clone(step.Results)
@@ -148,6 +150,8 @@ func startRetrieval(ctx context.Context, tool, args string) (context.Context, *r
 			call.Query = traceText(input.Query+" "+input.Keywords, 180)
 			if tool == navigateStructureToolName {
 				call.Scope = structureScope(input.Kind)
+			} else {
+				call.Scope = "tree"
 			}
 		case listChunksToolName:
 			call.Scope = "auto"
@@ -155,7 +159,10 @@ func startRetrieval(ctx context.Context, tool, args string) (context.Context, *r
 				call.Scope = "original"
 			}
 			call.Neighbors = new(min(max(input.Neighbors, 0), listChunksMaxNeighbors))
-		case graphExploreToolName, graphDocOutlineToolName, grepChunksToolName:
+		case graphExploreToolName, graphDocOutlineToolName:
+			call.Scope = "graph"
+			call.Query = traceText(input.Query, 180)
+		case grepChunksToolName:
 			call.Query = traceText(input.Query, 180)
 		}
 	}
@@ -174,7 +181,7 @@ func (c *retrievalCall) finish(failed bool) {
 	c.ElapsedMS = time.Since(c.start).Milliseconds()
 	if failed || c.Status == "error" {
 		c.Status, c.Error = "error", "tool_failed"
-		c.Results, c.Counts, c.Artifacts = nil, nil, nil
+		c.Results, c.Counts, c.Artifacts, c.Graph = nil, nil, nil, nil
 	}
 	c.trace.mu.Lock()
 	c.trace.steps[c.index] = c.RetrievalStep

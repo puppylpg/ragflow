@@ -34,7 +34,7 @@ import (
 // knowledge graph.
 const graphExploreToolName = "graph_explore"
 
-const graphExploreToolDescription = `Explore the COMPILED KNOWLEDGE GRAPH of the bound datasets: it seeds the entities most relevant to your query, hops along their RELATIONS, and returns the subgraph (entities + relations) plus the source passages behind the relevant nodes.
+const graphExploreToolDescription = `Explore the COMPILED KNOWLEDGE GRAPH of the bound datasets: it matches named entities and aliases first, then follows incoming and outgoing relations for up to two hops, and returns the subgraph (entities + relations) plus the source passages behind the relevant nodes.
 USE IT for RELATIONAL and MULTI-HOP questions - "who is connected to X", "which person/place/thing links A to B", "what does A have to do with B" - where the answer depends on an EDGE between entities rather than on one passage. It complements the text tools: the text tools prove what a document SAYS, the graph walk proves what the corpus CONNECTS.
 Returns an XML <kg_explore> document: a <subgraph> element whose <entity name type/> and <relation from to type/> children are the walk result, then one <passage chunk_id doc_id doc_name ref> element per source chunk, each with a <content> body. The ref attribute is the [ID:n] handle to cite; cite only passages you actually read here or with list_chunks.
 An empty result (<note> with no subgraph) means this query seeded no graph entity. Read the note's error attribute: error="no compiled knowledge graph" is a DATASET-level absence (do not retry this tool; go back to grep_chunks / search_bm25_chunks / search_semantic_chunks), while a note WITHOUT that attribute is a QUERY-level miss - rephrase with the corpus's own entity names and try again.`
@@ -75,7 +75,7 @@ func (g *GraphExploreTool) Info(_ context.Context) (*schema.ToolInfo, error) {
   "properties": {
     "query": {
       "type": "string",
-      "description": "REQUIRED: the relational question to walk the graph for, phrased as entities plus the relation between them (e.g. \\\"which organization connects Marie Curie to the Radium Institute\\\"). Use the question's own proper nouns."
+      "description": "REQUIRED: the relational question to walk the graph for, phrased as entities plus the relation between them (e.g. \\\"which organization connects Marie Curie to the Radium Institute\\\"). Include ALL named endpoints together in the same query, even when they occur in a Chinese sentence."
     },
     "dataset_ids": {
       "type": "array",
@@ -126,7 +126,10 @@ func (g *GraphExploreTool) invokableRun(ctx context.Context, argumentsInJSON str
 		// compiled knowledge graph): skip the backend and return the same
 		// "no graph" note the caller falls back from.
 		common.DebugCtx(ctx, "graph_explore: marked unavailable; skipping backend (no compiled knowledge graph)")
-		return renderKgExplore(ctx, query, KgExploreResult{GraphAbsent: true}), nil
+		empty := newKGWalk().result
+		empty.GraphAbsent = true
+		empty.walk.StopReason = "no_graph"
+		return renderKgExplore(ctx, query, empty), nil
 	}
 	datasetIDs, err := resolveDatasetScope(g.datasetIDs, args.DatasetIDs)
 	if err != nil {
@@ -192,7 +195,10 @@ func renderKgExplore(ctx context.Context, query string, result KgExploreResult) 
 	if len(passages) > graphExploreMaxPassages {
 		passages = passages[:graphExploreMaxPassages]
 	}
-	currentRetrieval(ctx).graph(entities, relations, passages)
+	if call := currentRetrieval(ctx); call != nil {
+		call.Graph = result.walk
+		call.graph(entities, relations, passages)
+	}
 
 	var b strings.Builder
 	b.WriteString(fmt.Sprintf(
@@ -218,8 +224,11 @@ func renderKgExplore(ctx context.Context, query string, result KgExploreResult) 
 		b.WriteString("/>\n")
 	}
 	for _, r := range relations {
-		b.WriteString(fmt.Sprintf("<relation from=\"%s\" to=\"%s\" type=\"%s\"/>\n",
-			xmlEscape(r.From), xmlEscape(r.To), xmlEscape(r.Type)))
+		b.WriteString(fmt.Sprintf(`<relation from="%s" to="%s" type="%s"`, xmlEscape(r.From), xmlEscape(r.To), xmlEscape(r.Type)))
+		if r.Description != "" {
+			b.WriteString(fmt.Sprintf(` description="%s"`, xmlEscape(truncateRunes(r.Description, 200))))
+		}
+		b.WriteString("/>\n")
 	}
 	b.WriteString("</subgraph>\n")
 

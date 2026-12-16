@@ -14,9 +14,15 @@
  *  limitations under the License.
  */
 
-import { useCallback, useMemo, useState, type ComponentProps } from 'react';
+import {
+  useCallback,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentProps,
+} from 'react';
 import ForceGraph2D from 'react-force-graph-2d';
-import { renderNodeLabel } from './node-label';
+import { renderNodeLabel, type LabelBounds } from './node-label';
 import {
   DefaultLinkWidth,
   DimmedAlpha,
@@ -32,6 +38,7 @@ type PaintNodeFn = NonNullable<
 export const useGraphHighlight = (
   containerRef: React.RefObject<HTMLElement>,
   pinnedNode?: ArtifactGraphNode | null,
+  minLabelPixels?: number,
 ) => {
   const [hoverNode, setHoverNode] = useState<ArtifactGraphNode | null>(null);
 
@@ -80,6 +87,11 @@ export const useGraphHighlight = (
     [highlightLinks],
   );
 
+  const labels = useRef<LabelBounds[]>([]);
+  const clearLabels = useCallback(() => {
+    labels.current.length = 0;
+  }, []);
+
   const paintNode = useCallback<PaintNodeFn>(
     (node, ctx, globalScale) => {
       const dimmed =
@@ -87,12 +99,18 @@ export const useGraphHighlight = (
       if (dimmed) {
         ctx.globalAlpha = DimmedAlpha;
       }
-      renderNodeLabel(node, ctx, globalScale);
+      renderNodeLabel(
+        node,
+        ctx,
+        globalScale,
+        minLabelPixels,
+        minLabelPixels && node !== activeNode ? labels.current : undefined,
+      );
       if (dimmed) {
         ctx.globalAlpha = 1;
       }
     },
-    [highlightNodes, activeNode],
+    [highlightNodes, activeNode, minLabelPixels],
   );
 
   return {
@@ -101,5 +119,6 @@ export const useGraphHighlight = (
     getLinkColor,
     getLinkWidth,
     paintNode,
+    clearLabels,
   };
 };

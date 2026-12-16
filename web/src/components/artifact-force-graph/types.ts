@@ -36,6 +36,11 @@ export type ArtifactGraphLink = LinkObject<
 export interface ArtifactForceGraphProps<TNodeValue = IArtifactGraphEntity> {
   data?: IArtifactGraph;
   show?: boolean;
+  /** Draw arrows for directed graphs, separating reciprocal edges. */
+  directed?: boolean;
+  /** Keep labels legible in a small graph embedded inside a message. */
+  minLabelPixels?: number;
+  legendClassName?: string;
   onNodeClick?: (node: TNodeValue) => void;
   mapNodeToValue?: (node: IArtifactGraphEntity) => TNodeValue;
   getNodeId?: (node: IArtifactGraphEntity) => string;

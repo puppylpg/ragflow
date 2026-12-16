@@ -178,7 +178,7 @@ func TestRetrievalTraceRequestIsDistinctFromSources(t *testing.T) {
 	steps := trace.Snapshot()
 	if steps[0].Scope != "mindmap" || len(steps[0].Artifacts) > 0 || steps[0].Status != "empty" ||
 		steps[1].Scope != "original" || steps[1].Neighbors == nil || *steps[1].Neighbors != 2 ||
-		steps[2].Scope != "catalog" || !slices.Contains(steps[2].Artifacts, "original") ||
+		steps[2].Scope != "page_index" || !slices.Contains(steps[2].Artifacts, "original") ||
 		strings.Contains(mustJSONString(t, steps), "secret") || strings.Contains(mustJSONString(t, steps), "unpublished") {
 		t.Fatalf("unexpected trace: %+v", steps)
 	}

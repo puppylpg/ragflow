@@ -27,7 +27,7 @@ func tenantIndexName(tenantID string) string {
 //   - Every operation derives the chunk index from the tenantID
 //     (ragflow_<tenantID>) and passes dataset IDs only as KB filters, so scope
 //     can never cross tenants.
-//   - QueryPages issues an engine Search restricted to compile_kwd="wiki_page"
+//   - QueryPages issues an engine Search restricted to compile_kwd="wiki" and type_kwd="wiki_page"
 //     (+ supported kinds) so ordinary source chunks are never relabeled as wiki
 //     pages; the raw rows also carry source_chunk_ids, which are emitted for
 //     P7/R3 evidence backfill.
@@ -50,7 +50,7 @@ func (s *engineWikiService) AvailableFor(ctx context.Context, tenantID string, d
 	// "Wiki available" must mean the bound KBs actually carry wiki pages, not
 	// merely that a chunk store exists (a non-wiki KB would otherwise trigger a
 	// needless empty wiki-query/fallback round trip). Do a bounded existence
-	// search (Limit=1) filtered to compile_kwd="wiki_page", returning true if
+	// search (Limit=1) filtered to compile_kwd="wiki" and type_kwd="wiki_page", returning true if
 	// any page row exists.
 	res, err := s.engine.Search(ctx, &types.SearchRequest{
 		IndexNames: []string{tenantIndexName(tenantID)},
@@ -58,6 +58,7 @@ func (s *engineWikiService) AvailableFor(ctx context.Context, tenantID string, d
 		Limit:      1,
 		Filter: map[string]interface{}{
 			"type_kwd":      compileKWDWikiPage,
+			"compile_kwd":   "wiki",
 			"available_int": 1,
 		},
 	})
@@ -92,6 +93,7 @@ func (s *engineWikiService) QueryPages(ctx context.Context, tenantID string, dat
 		// Page roles exclude sections and internal wiki state.
 		Filter: map[string]interface{}{
 			"type_kwd":      compileKWDWikiPage,
+			"compile_kwd":   "wiki",
 			"available_int": 1,
 		},
 		MatchExprs: []interface{}{

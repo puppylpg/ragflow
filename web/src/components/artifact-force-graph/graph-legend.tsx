@@ -15,6 +15,7 @@
  */
 
 import { TruncatedText } from '@/components/truncated-text';
+import { cn } from '@/lib/utils';
 import { type TFunction } from 'i18next';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -39,12 +40,14 @@ function getNodeTypeLabel(
 }
 
 interface ArtifactGraphLegendProps {
+  className?: string;
   nodes: ArtifactGraphNode[];
   linkCount: number;
 }
 
 /** Summarizes the node types and links present in the rendered graph. */
 export function ArtifactGraphLegend({
+  className,
   nodes,
   linkCount,
 }: ArtifactGraphLegendProps) {
@@ -75,7 +78,10 @@ export function ArtifactGraphLegend({
 
   return (
     <div
-      className="absolute inset-x-4 bottom-4 z-10 flex max-h-20 flex-wrap items-center gap-x-5 gap-y-2 overflow-y-auto text-xs italic text-text-disabled scrollbar-auto"
+      className={cn(
+        'absolute inset-x-4 bottom-4 z-10 flex max-h-20 flex-wrap items-center gap-x-5 gap-y-2 overflow-y-auto text-xs italic text-text-disabled scrollbar-auto',
+        className,
+      )}
       data-testid="graph-legend"
       aria-label={t('knowledgeCompilation.graphLegend')}
     >

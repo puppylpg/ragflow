@@ -14,8 +14,7 @@
  *  limitations under the License.
  */
 
-import { type ComponentProps } from 'react';
-import ForceGraph2D from 'react-force-graph-2d';
+import type { NodeObject } from 'react-force-graph-2d';
 import {
   getDrawnNodeRadius,
   MinNodeRadius,
@@ -24,14 +23,38 @@ import {
 } from './node-style';
 import { type ArtifactGraphNode } from './types';
 
-export const renderNodeLabel: NonNullable<
-  ComponentProps<typeof ForceGraph2D>['nodeCanvasObject']
-> = (node, ctx) => {
+export type LabelBounds = { x: number; y: number; halfWidth: number };
+
+export const renderNodeLabel = (
+  node: NodeObject,
+  ctx: CanvasRenderingContext2D,
+  scale: number,
+  minLabelPixels = 0,
+  occupied?: LabelBounds[],
+) => {
   const graphNode = node as ArtifactGraphNode;
   const label = graphNode.name;
   const radius = getDrawnNodeRadius(graphNode.__radius ?? MinNodeRadius);
-  const fontSize = NodeLabelFontSize;
+  const fontSize = Math.max(NodeLabelFontSize, minLabelPixels / scale);
   ctx.font = `${fontSize}px Sans-Serif`;
+  if (
+    occupied &&
+    typeof graphNode.x === 'number' &&
+    typeof graphNode.y === 'number'
+  ) {
+    const x = graphNode.x;
+    const y = graphNode.y + radius + NodeLabelGap;
+    const halfWidth = ctx.measureText(label).width / 2 + 1;
+    if (
+      occupied.some(
+        (b) =>
+          Math.abs(y - b.y) < fontSize + 1 &&
+          Math.abs(x - b.x) < b.halfWidth + halfWidth,
+      )
+    )
+      return;
+    occupied.push({ x, y, halfWidth });
+  }
   ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
 

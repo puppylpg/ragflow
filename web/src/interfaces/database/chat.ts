@@ -208,6 +208,39 @@ export interface ITurnUsage {
   total_tokens: number;
 }
 
+export interface RetrievalGraph {
+  strategy: 'bidirectional_bfs';
+  max_hops: number;
+  node_limit_per_hop: number;
+  edge_limit_per_hop: number;
+  stop_reason: 'max_hops' | 'exhausted' | 'no_seed' | 'no_graph' | 'limit';
+  truncated: boolean;
+  nodes: {
+    id: string;
+    name: string;
+    type: string;
+    description?: string;
+    hop: number;
+    match?: 'name' | 'alias' | 'keyword' | 'vector';
+  }[];
+  edges: {
+    from: string;
+    to: string;
+    type: string;
+    description?: string;
+    hop: number;
+  }[];
+  hops: {
+    hop: number;
+    frontier: string[];
+    candidate_nodes: number;
+    candidate_edges: number;
+    added_nodes: number;
+    added_edges: number;
+  }[];
+  paths?: string[][];
+}
+
 export interface RetrievalStep {
   tool: string;
   query?: string;
@@ -218,6 +251,7 @@ export interface RetrievalStep {
   elapsed_ms: number;
   counts?: Record<string, number>;
   results?: { kind: string; title?: string; text: string }[];
+  graph?: RetrievalGraph;
 }
 
 export interface IAnswer {
