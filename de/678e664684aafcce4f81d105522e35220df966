@@ -1,0 +1,90 @@
+internal/agentic_rag/tool_navigate_structure.go
+  s_cc47cfdbc5d778::t_f12f44bc24583c 208,288,299,319,322,324,738-739,759,779-780
+internal/service/chat_session.go
+  s_7879cddc857eaf::t_338e3ecad20133 27,998-1012,1023,1026-1028,1234-1236,1366,1381,1399,1448,1503,1621,1642,1673,1715-1728,1757,1928,2108,2264,2285-2286,2296-2298,2405
+internal/service/chat_pipeline.go
+  s_7879cddc857eaf::t_4d8c660e1fac50 135-136
+web/src/components/message-item/index.tsx
+  s_21a52b58618d3d::t_fc307871f0e4b4 39,56,74,182-184
+  s_654c7a638f7a75::t_997d5a7ede28c9 84-85
+web/src/locales/en.ts
+  s_21a52b58618d3d::t_e48bda5a3decaa 1271-1275,1280-1296,1300-1325
+  s_654c7a638f7a75::t_35a2195383ddf0 1276-1279,1297-1299
+internal/agentic_rag/kg_service.go
+  s_cc47cfdbc5d778::t_1df95f83ade6a1 442,915
+internal/agentic_rag/retrieval_trace.go
+  s_cc47cfdbc5d778::t_bc486ffae4d681 170,175
+internal/service/agentic_pipeline.go
+  s_7879cddc857eaf::t_a86588698ac134 281-284,317,356
+web/src/pages/next-chats/chat/chat-box/single-chat-box.test.tsx
+  s_654c7a638f7a75::t_3d00826f69ba46 7,119,126-127,131,135-136,140-141,212
+web/src/interfaces/database/chat.ts
+  s_21a52b58618d3d::t_d17997caf91cb9 169,211-213,216-222,237
+  s_654c7a638f7a75::t_129a56f898eeb6 214-215
+internal/agentic_rag/compiled_serve.go
+  s_cc47cfdbc5d778::t_1cdc4ffcc481d9 301,331,511,527-529
+web/src/components/message-item/history-details.test.tsx
+  s_21a52b58618d3d::t_cb9c6fbb27b656 1-3,5-6,38-45,76,89,96,159,165,189,198
+web/src/locales/zh.ts
+  s_21a52b58618d3d::t_3c1ed7fe2fed6f 1159-1162,1166-1182,1186-1211
+  s_654c7a638f7a75::t_a66f3b68004d73 1163-1165,1183-1185
+web/src/pages/next-chats/hooks/use-send-chat-message.test.tsx
+  s_654c7a638f7a75::t_1ad2cd872892c9 150,158,165-166,174
+web/src/pages/next-chats/chat/chat-box/single-chat-box.tsx
+  s_654c7a638f7a75::t_1fd184cc6816e8 111,114
+internal/service/chat_session_test.go
+  s_7879cddc857eaf::t_a5ae3d855891ec 14,352-353,355,362-365,376-377,380-396,401,415-427,470-473,476-487,490-491,493-500,503
+internal/dao/conversation_history_test.go
+  s_7879cddc857eaf::t_b2ec601b8c546e 68-87
+internal/agentic_rag/helper.go
+  s_cc47cfdbc5d778::t_5c4a38ff17b959 88,90-92,94,556-557,559,618-625,735-736,738,771-774
+web/src/components/message-item/retrieval-trace.tsx
+  s_21a52b58618d3d::t_1b19eaa4bf068d 1-24,31,34-62,69-101,108-155
+  s_654c7a638f7a75::t_bfc73ba21f890b 25-30,63-68
+internal/dao/conversation_history.go
+  s_7879cddc857eaf::t_697e85f9ed1898 304
+internal/agentic_rag/compiled_evidence.go
+  s_cc47cfdbc5d778::t_f9ab230e225ee1 637,668,871,981,1026
+web/src/pages/next-chats/hooks/use-send-single-message.ts
+  s_654c7a638f7a75::t_0b94fcd8537d06 11,82
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8-2612152207.149",
+  "base_commit_sha": "de678e664684aafcce4f81d105522e35220df966",
+  "prompts": {},
+  "sessions": {
+    "s_21a52b58618d3d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27f09-d38b-7e21-837d-17add64afd09",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "puppylpg <shininglhb@163.com>"
+    },
+    "s_654c7a638f7a75": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27f2e-5288-7f50-b6b5-bc0aecdff2cb",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "puppylpg <shininglhb@163.com>"
+    },
+    "s_7879cddc857eaf": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27f09-bf17-7b20-b858-d1fc1bc1b00a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "puppylpg <shininglhb@163.com>"
+    },
+    "s_cc47cfdbc5d778": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27f09-ab13-78c3-9f71-e5425b7a6008",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "puppylpg <shininglhb@163.com>"
+    }
+  }
+}
