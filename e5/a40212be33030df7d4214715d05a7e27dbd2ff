@@ -1,0 +1,55 @@
+internal/agentic_rag/tool_wiki_query_test.go
+  s_b53086b731ffc0::t_c03d0d35ae9813 132
+internal/agentic_rag/retrieval_trace_test.go
+  s_56d5bb8d122c6e::t_4d3e1d991c5c2b 67-93
+internal/agentic_rag/retrieval_trace.go
+  s_56d5bb8d122c6e::t_953fd59dcb59b0 42,86-91,126,173-175,196
+web/src/components/message-item/retrieval-trace.tsx
+  s_56d5bb8d122c6e::t_d4c925afc10a35 11,24-30,86,92-93,95
+internal/agentic_rag/tool_navigate_structure.go
+  s_ea576b0e4fd3f4::t_254f84f12fe396 35,330-338,427-430,509-512,514-516,518,524,531,550,553,557-568,576-577,580,595-599,678-681
+internal/agentic_rag/tool_wiki_query.go
+  s_b53086b731ffc0::t_c5fded8255a783 45,69,112-113,115-116,120,171-175,184-187,190-193,210-212,221-227
+web/src/locales/zh.ts
+  s_56d5bb8d122c6e::t_bc22c18aa1b375 1167-1171,1174-1180,1224,1235,1263
+internal/agentic_rag/tool_navigate_structure_test.go
+  s_ea576b0e4fd3f4::t_bdd309b729aa7d 261,329,667,682,685-693
+web/src/locales/en.ts
+  s_56d5bb8d122c6e::t_b63b47fd575056 1281-1285,1290-1298,1344,1355,1383
+internal/agentic_rag/navigation_trace.go
+  s_ea576b0e4fd3f4::t_ba515eb30d43fb 53,59,61,71
+web/src/interfaces/database/chat.ts
+  s_56d5bb8d122c6e::t_cea62835ebc341 244-268,280-281
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8-2612161902.154",
+  "base_commit_sha": "e5a40212be33030df7d4214715d05a7e27dbd2ff",
+  "prompts": {},
+  "sessions": {
+    "s_56d5bb8d122c6e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27f70-fc4d-7241-9501-4dd416061a18",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "puppylpg <shininglhb@163.com>"
+    },
+    "s_b53086b731ffc0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28016-161d-76e0-8993-3385a375f6bb",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "puppylpg <shininglhb@163.com>"
+    },
+    "s_ea576b0e4fd3f4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28014-9c7e-7a40-ab4e-9effbb583157",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "puppylpg <shininglhb@163.com>"
+    }
+  }
+}
