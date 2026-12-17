@@ -1,0 +1,21 @@
+internal/ingestion/knowledge_compile/structure_merge_test.go
+  s_bf22ec9599fa25::t_fe314e1fefffa1 5,10,462-518
+internal/ingestion/knowledge_compile/consumer.go
+  s_bf22ec9599fa25::t_b974c8857ad2e6 619-621,626,630-633,635-643,645,718-719
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8-2612161902.154",
+  "base_commit_sha": "99f6511e7ae0a42d399a481618bde674a5580e4d",
+  "prompts": {},
+  "sessions": {
+    "s_bf22ec9599fa25": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28303-9ec5-77a0-9cca-b2236426f5a6",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "puppylpg <shininglhb@163.com>"
+    }
+  }
+}
