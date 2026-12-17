@@ -1,0 +1,37 @@
+internal/engine/opensearch/search_errors_test.go
+  s_3e10239fcc12b1::t_574cd1d7cb40db 27,87-122
+internal/engine/opensearch/chunk.go
+  s_3e10239fcc12b1::t_cd429323a933ef 1532-1553,1557,1779
+internal/engine/elasticsearch/scroll.go
+  s_b9641c10fb9fbd::t_e8ffc0f41112fb 128,131,139,167,223-227
+internal/engine/elasticsearch/scroll_test.go
+  s_b9641c10fb9fbd::t_d1825ce97a6b55 199-241
+internal/engine/elasticsearch/chunk.go
+  s_b9641c10fb9fbd::t_464627c063bdbe 1053,1055-1056,1078-1088,1547,1583-1585,1799,1816-1818
+internal/engine/elasticsearch/search_errors_test.go
+  s_b9641c10fb9fbd::t_0bafd6c3fd274a 68-92
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8-2612161902.154",
+  "base_commit_sha": "375541a1e67a264b35854304f9916e0ea9c7d6ea",
+  "prompts": {},
+  "sessions": {
+    "s_3e10239fcc12b1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28303-d4cd-7650-99d7-abfbee1e2dce",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "puppylpg <shininglhb@163.com>"
+    },
+    "s_b9641c10fb9fbd": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28303-b7cf-74a1-a560-42d4a356b09a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "puppylpg <shininglhb@163.com>"
+    }
+  }
+}
