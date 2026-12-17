@@ -2844,6 +2844,7 @@ Example: Virtual Hosted Style`,
     },
     knowledgeCompilation: {
       inspectChunk: 'Compilation details',
+      inspectMindMap: 'Find a mind map node to inspect',
       inspectCurrentChunk: 'View current compiled record',
       chunkNotFound:
         'Could not identify a unique compiled record in this dataset.',

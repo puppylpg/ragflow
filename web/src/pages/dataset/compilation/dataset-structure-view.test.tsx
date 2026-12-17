@@ -4,6 +4,17 @@ import { DatasetStructureView } from './dataset-structure-view';
 
 const mockGraph = jest.fn();
 const mockMindMap = jest.fn();
+const mockSearch = jest.fn();
+
+jest.mock('react-i18next', () => ({
+  useTranslation: () => ({ t: (key: string) => key }),
+}));
+jest.mock('@/components/originui/select-with-search', () => ({
+  SelectWithSearch: (props: unknown) => {
+    mockSearch(props);
+    return null;
+  },
+}));
 
 jest.mock('@/components/structure-graph/knowledge-graph-view', () => ({
   KnowledgeGraphView: (props: unknown) => {
@@ -77,6 +88,11 @@ it.each([ViewMode.Graph, ViewMode.MindMap] as const)(
       />,
     );
     const rendered = kind === ViewMode.Graph ? mockGraph : mockMindMap;
+    if (kind === ViewMode.MindMap) {
+      const { onChange } = mockSearch.mock.calls.at(-1)![0];
+      act(() => onChange('武松'));
+      expect(screen.getByText('dataset/person')).toBeVisible();
+    }
     const { onNodeClick } = rendered.mock.calls.at(-1)![0];
     act(() => onNodeClick({ id: '结拜' }));
     expect(screen.getByText('dataset/event')).toBeVisible();

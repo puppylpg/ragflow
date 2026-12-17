@@ -1169,13 +1169,11 @@ func wikiTopicGroupRequest(tenantID, datasetID string, fields []string) types.Ch
 
 func sortedWikiTopicItems(topics map[string]WikiTopicItem) []WikiTopicItem {
 	items := slices.AppendSeq(make([]WikiTopicItem, 0, len(topics)), maps.Values(topics))
-	// Sort topics by a deterministic rule. Plain UTF-8 byte order is chaotic for
-	// CJK (it sorts by Unicode code point, unrelated to pinyin/stroke). We use a
-	// CLDR-based collator (golang.org/x/text/collate) with the Chinese locale,
-	// which orders Chinese by pinyin and handles Latin/digits/other scripts
-	// correctly, case-insensitively, without assuming topics are all-Chinese.
+	// CompareString reuses mutable iterators. Keep them local to this sort
+	// so simultaneous requests can safely order Chinese topic names by pinyin.
+	topicOrder := collate.New(language.Chinese)
 	sort.Slice(items, func(i, j int) bool {
-		return wikiTopicCollator.CompareString(items[i].Topic, items[j].Topic) < 0
+		return topicOrder.CompareString(items[i].Topic, items[j].Topic) < 0
 	})
 	return items
 }
@@ -1242,12 +1240,6 @@ func addWikiTopicGroup(topics map[string]WikiTopicItem, group types.ChunkGroup) 
 	item.PageCount += int(group.Count)
 	topics[key] = item
 }
-
-// wikiTopicCollator is a process-wide collator for wiki topics. language.Chinese
-// selects the CLDR zh collation (pinyin-based for Han), while Latin/digits and
-// other scripts sort naturally, case-insensitively. It is safe for concurrent
-// use after construction.
-var wikiTopicCollator = collate.New(language.Chinese)
 
 // WikiGraph is the entity/relation graph for a dataset's wiki artifacts.
 type WikiGraph struct {

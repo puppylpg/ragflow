@@ -19,7 +19,9 @@ export function ChunkId({ id }: { id: string }) {
   return (
     <div className="flex items-center gap-2 text-xs text-text-secondary">
       <span className="shrink-0">Chunk ID</span>
-      <code className="min-w-0 select-all [overflow-wrap:anywhere]">{id}</code>
+      <code className="min-w-0 select-all text-[11px] leading-4 [overflow-wrap:anywhere]">
+        {id}
+      </code>
       <CopyToClipboard
         text={id}
         aria-label={t('knowledgeCompilation.chunkDetail.copyId')}

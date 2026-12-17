@@ -2,7 +2,10 @@ import {
   CompiledChunkSheet,
   type CompiledSelection,
 } from '@/components/compiled-chunk-sheet';
-import { type SelectWithSearchFlagOptionType } from '@/components/originui/select-with-search';
+import {
+  SelectWithSearch,
+  type SelectWithSearchFlagOptionType,
+} from '@/components/originui/select-with-search';
 import { CompiledChunkButton } from '@/components/structure-graph/compiled-chunk-button';
 import { compiledSelection } from '@/components/structure-graph/compiled-selection';
 import { KnowledgeGraphView } from '@/components/structure-graph/knowledge-graph-view';
@@ -25,6 +28,7 @@ import {
 } from '@/hooks/use-knowledge-request';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import {
   CompilationViewLayout,
@@ -44,6 +48,7 @@ export function DatasetStructureView({
   ...viewProps
 }: DatasetStructureViewProps) {
   const queryClient = useQueryClient();
+  const { t } = useTranslation();
   const knowledgeBaseId = useKnowledgeBaseId();
   const [graphKeywords, setGraphKeywords] = useState('');
   const [selectedNodeId, setSelectedNodeId] = useState('');
@@ -57,11 +62,24 @@ export function DatasetStructureView({
         (item) => (item.id ?? item.name) === node.id,
       );
       setSelection(compiledSelection(template, entity));
-      if (kind === ViewMode.Graph && entity) {
+      if (entity) {
         setSelectedNodeId(getEntityDisplayName(entity));
       }
     },
-    [template, kind],
+    [template],
+  );
+  const inspectMindMapNode = useCallback(
+    (name: string) => {
+      const node = template?.entities.find(
+        (item) => getEntityDisplayName(item) === name,
+      );
+      if (!node) {
+        setSelectedNodeId('');
+        return;
+      }
+      handleNodeClick({ id: node.id ?? node.name ?? name });
+    },
+    [template, handleNodeClick],
   );
   const handleClose = useCallback(() => setSelection(null), []);
 
@@ -174,7 +192,29 @@ export function DatasetStructureView({
           />
         ) : (
           <>
-            <div className="flex justify-between gap-4 px-4 pt-4" />
+            <div className="flex flex-wrap items-center gap-3 px-4 pt-4">
+              {kind === ViewMode.MindMap && (
+                <>
+                  <div className="min-w-0 max-w-sm flex-1">
+                    <SelectWithSearch
+                      value={selectedEntityName}
+                      options={entityOptions}
+                      placeholder={t('knowledgeCompilation.inspectMindMap')}
+                      allowClear
+                      alwaysShowSearch
+                      onChange={inspectMindMapNode}
+                      triggerClassName="w-full"
+                    />
+                  </div>
+                  {inspection && (
+                    <CompiledChunkButton
+                      datasetId={knowledgeBaseId}
+                      selection={inspection}
+                    />
+                  )}
+                </>
+              )}
+            </div>
             <RepresentationRenderer
               template={template}
               onNodeClick={handleNodeClick}

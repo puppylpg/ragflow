@@ -2407,6 +2407,7 @@ NER：使用 spaCy NER 和基于规则的关键词提取来抽取 Entities 和 R
     },
     knowledgeCompilation: {
       inspectChunk: '编译详情',
+      inspectMindMap: '搜索导图节点，查看编译详情',
       inspectCurrentChunk: '查看当前编译记录',
       chunkNotFound: '无法在当前知识库中定位唯一的编译记录。',
       chunkDetail: {

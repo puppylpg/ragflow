@@ -5,11 +5,32 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"ragflow/internal/engine"
 	"ragflow/internal/engine/types"
 )
+
+func TestConcurrentWikiTopicOrdering(t *testing.T) {
+	topics := map[string]WikiTopicItem{}
+	for _, name := range []string{"武松", "潘金莲", "西门庆", "施恩", "老管营", "安平寨"} {
+		topics[name] = WikiTopicItem{Topic: name}
+	}
+	expected := sortedWikiTopicItems(topics)
+	var group sync.WaitGroup
+	for range 8 {
+		group.Go(func() {
+			for range 30 {
+				if sorted := sortedWikiTopicItems(topics); !reflect.DeepEqual(sorted, expected) {
+					t.Errorf("concurrent topic order = %v, want %v", sorted, expected)
+					return
+				}
+			}
+		})
+	}
+	group.Wait()
+}
 
 type wikiTopicGroupEngine struct {
 	engine.DocEngine

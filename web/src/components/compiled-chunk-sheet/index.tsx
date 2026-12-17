@@ -93,6 +93,7 @@ function Details({
           </span>
         )}
         <SheetTitle
+          tabIndex={-1}
           className="line-clamp-2 text-start text-base leading-6"
           title={row.title}
         >
@@ -217,6 +218,14 @@ function Details({
   );
 }
 
+function focusChunkTitle(event: Event) {
+  if (!(event.currentTarget instanceof HTMLElement)) return;
+  const title = event.currentTarget.querySelector<HTMLElement>('h2');
+  if (!title) return;
+  event.preventDefault();
+  title.focus();
+}
+
 export function CompiledChunkSheet({ datasetId, selection, onClose }: Props) {
   const handleOpenChange = (open: boolean) => {
     if (!open) onClose();
@@ -226,6 +235,7 @@ export function CompiledChunkSheet({ datasetId, selection, onClose }: Props) {
     <Sheet open onOpenChange={handleOpenChange}>
       <SheetContent
         data-testid="compiled-chunk-sheet"
+        onOpenAutoFocus={focusChunkTitle}
         className="flex w-full max-w-[620px] flex-col overflow-y-auto rounded-none p-4 text-text-primary [overflow-wrap:anywhere] sm:p-6"
       >
         <Details
