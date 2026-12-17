@@ -1,0 +1,31 @@
+internal/ingestion/knowledge_compile/structure_recovery_test.go
+  s_3e10239fcc12b1::t_8c873c74fa66ef 1-43,46-48,51-64,66-94
+internal/ingestion/knowledge_compile/consumer.go
+  s_bf22ec9599fa25::t_ee230c13123b10 739-747,767
+internal/ingestion/knowledge_compile/wiki_contribution_test.go
+  s_bf22ec9599fa25::t_90e61104df1a26 5-7,73-97
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8-2612161902.154",
+  "base_commit_sha": "80df3f1ece16872d7e2fb7b6cd7218f32456637a",
+  "prompts": {},
+  "sessions": {
+    "s_3e10239fcc12b1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28303-d4cd-7650-99d7-abfbee1e2dce",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "puppylpg <shininglhb@163.com>"
+    },
+    "s_bf22ec9599fa25": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28303-9ec5-77a0-9cca-b2236426f5a6",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "puppylpg <shininglhb@163.com>"
+    }
+  }
+}
