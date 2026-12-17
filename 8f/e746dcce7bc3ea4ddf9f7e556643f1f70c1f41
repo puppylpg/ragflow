@@ -1,0 +1,27 @@
+internal/ingestion/component/knowledge_compiler/mindmap/prompt.go
+  s_14b8bcc6720686::t_a02544a7859fb9 48
+internal/ingestion/component/knowledge_compiler/wiki/prompt_types_test.go
+  s_14b8bcc6720686::t_999738d33fc50d 102-120
+internal/ingestion/component/knowledge_compiler/mindmap/mindmap_test.go
+  s_14b8bcc6720686::t_c629eace711c9e 87-103,107-114
+internal/ingestion/component/knowledge_compiler/wiki/prompt.go
+  s_14b8bcc6720686::t_73c0d303b5e12f 264,267,272
+internal/ingestion/component/knowledge_compiler/common/parserconfig.go
+  s_14b8bcc6720686::t_1c8e974165d9fc 130,134,143-169,185,188
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8-2612161902.154",
+  "base_commit_sha": "8fe746dcce7bc3ea4ddf9f7e556643f1f70c1f41",
+  "prompts": {},
+  "sessions": {
+    "s_14b8bcc6720686": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28001-38c5-7652-9cd2-0c4d34e50ea5",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "puppylpg <shininglhb@163.com>"
+    }
+  }
+}
