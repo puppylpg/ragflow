@@ -1,0 +1,103 @@
+web/src/pages/dataset/compilation/nav-tree-view.tsx
+  s_2ee47893d86a1e::t_9520ceb76c314b 1,16,77-78,88-93
+web/src/components/structure-graph/compiled-chunk-button.tsx
+  s_2ee47893d86a1e::t_97c6c34bf26f4d 1-41
+internal/service/nav/nav.go
+  s_b1ccd53501e75c::t_1850240a6af05b 34
+web/src/components/structure-graph/__tests__/representation-renderer.test.tsx
+  s_2ee47893d86a1e::t_757abf7764d558 38-39,43-44,48-49
+internal/service/datasetartifact/structure_graph.go
+  s_b1ccd53501e75c::t_870e3abb770e07 192,292-295,298-299,301-302
+web/src/pages/chunk/representation/hooks/use-graph-entity-search.test.ts
+  s_2ee47893d86a1e::t_9836eec4d4869c 129-138
+web/src/interfaces/database/dataset-nav.ts
+  s_56d5bb8d122c6e::t_bd26dede4d4da6 2
+web/src/components/compiled-chunk-sheet/content.tsx
+  s_56d5bb8d122c6e::t_375570b2c99eec 32,38
+web/src/components/structure-graph/compiled-selection.ts
+  s_2ee47893d86a1e::t_58605d721ca626 1-31,37-50,56-62
+web/src/components/structure-graph/adapters.tsx
+  s_2ee47893d86a1e::t_2b3f5b5d15dfd8 74,212,218-219,227
+web/src/interfaces/database/dataset.ts
+  s_2ee47893d86a1e::t_226a5046e3418a 232
+web/src/pages/chunk/representation/representation-content.tsx
+  s_2ee47893d86a1e::t_5ddd8ce5ea8295 3,10,25,31,44-46,66,70,90
+web/src/pages/dataset/compilation/utils/nav-tree.ts
+  s_2ee47893d86a1e::t_e9efdd1f2ae46a 17-18,168,291
+web/src/components/structure-graph/__tests__/compiled-selection.test.ts
+  s_2ee47893d86a1e::t_f29a2200ed5cc0 1-15,22-36,44-47,66-70
+web/src/pages/dataset/compilation/hooks/use-compilation-nav.ts
+  s_2ee47893d86a1e::t_d198320cebf1f5 1,6,41,188,263-264,266,268-269,277
+web/src/pages/dataset/compilation/utils/nav-tree.test.ts
+  s_2ee47893d86a1e::t_5fe7b63f406d15 305,314
+web/src/components/structure-graph/mindmap-g6-graph/index.tsx
+  s_2ee47893d86a1e::t_9f52480f1619d0 120
+internal/service/datasetartifact/service.go
+  s_b1ccd53501e75c::t_7b1e2eaf23e92b 423,475
+web/src/interfaces/database/compiled-chunk.ts
+  s_56d5bb8d122c6e::t_a4248e736eb8d8 1-31
+web/src/pages/chunk/representation/index.test.tsx
+  s_2ee47893d86a1e::t_9325ca51c49408 2,8-12,25-26,28,30,118
+web/src/pages/dataset/compilation/wiki-detail-content-basic.tsx
+  s_2ee47893d86a1e::t_f531e1090f2790 4,17,66,206,210,217
+web/src/utils/api.ts
+  s_56d5bb8d122c6e::t_1f2b0b4ed30e57 224-225
+internal/router/router.go
+  s_b1ccd53501e75c::t_2a04e403d2c7c2 345
+internal/service/nlp/datasetnav.go
+  s_b1ccd53501e75c::t_db9d6eb28dad15 72,608
+web/src/pages/dataset/compilation/dataset-structure-view.test.tsx
+  s_2ee47893d86a1e::t_042fec67e7b9b2 1-20,33-38,53-60,63-66
+web/src/interfaces/database/document-structure.ts
+  s_2ee47893d86a1e::t_3f0e5c456f4f67 10,55
+web/src/components/structure-graph/representation-renderer.tsx
+  s_2ee47893d86a1e::t_4a829e6db479fe 94,113-117
+web/src/pages/dataset/compilation/dataset-structure-view.tsx
+  s_2ee47893d86a1e::t_d35237597f248a 6-7,50,60,62,66,165,180
+web/src/locales/en.ts
+  s_56d5bb8d122c6e::t_dcfc698583498e 2846-2847,2850-2857,2860-2888
+web/src/services/knowledge-service.ts
+  s_56d5bb8d122c6e::t_8f4089eee91865 18,398,400-402,603,608-609,612-618
+web/src/locales/zh.ts
+  s_56d5bb8d122c6e::t_316031b57f9131 2409-2447
+internal/service/datasetartifact/compiled_chunk.go
+  s_b1ccd53501e75c::t_e8485dd35fab46 95
+web/src/pages/chunk/representation/hooks/use-graph-entity-search.ts
+  s_2ee47893d86a1e::t_451bf1b3fd99f8 6,19,52-59,62,67-68,126,149
+web/src/components/structure-graph/knowledge-graph-view.tsx
+  s_2ee47893d86a1e::t_b41a3aac8b33d7 11,32,45,61,77
+internal/handler/dataset_artifact.go
+  s_b1ccd53501e75c::t_d0eff2bfcc7694 533-568
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8-2612161902.154",
+  "base_commit_sha": "9800e050e1f6f970e32cfc7ba428b47c2b7be3a2",
+  "prompts": {},
+  "sessions": {
+    "s_2ee47893d86a1e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a281e5-42bb-7b51-b4d6-7b4370297393",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "puppylpg <shininglhb@163.com>"
+    },
+    "s_56d5bb8d122c6e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27f70-fc4d-7241-9501-4dd416061a18",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "puppylpg <shininglhb@163.com>"
+    },
+    "s_b1ccd53501e75c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a281e5-2447-77c1-addf-13fb511ac037",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "puppylpg <shininglhb@163.com>"
+    }
+  }
+}
