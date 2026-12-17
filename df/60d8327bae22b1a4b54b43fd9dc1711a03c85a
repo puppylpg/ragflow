@@ -1,0 +1,25 @@
+internal/ingestion/knowledge_compile/nav_lifecycle_test.go
+  s_c276a345db1ca9::t_182ee835272f64 65-66,70-75,100-101,119,150
+internal/ingestion/knowledge_compile/artifact_version_test.go
+  s_c276a345db1ca9::t_794bd5da6fcab6 634,651-653
+internal/ingestion/knowledge_compile/consumer.go
+  s_c276a345db1ca9::t_f209a711c290d4 750-751,758-764
+internal/ingestion/knowledge_compile/wiki_contribution_test.go
+  s_c276a345db1ca9::t_c478c96920ce59 73,100
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8-2612161902.154",
+  "base_commit_sha": "df60d8327bae22b1a4b54b43fd9dc1711a03c85a",
+  "prompts": {},
+  "sessions": {
+    "s_c276a345db1ca9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28403-8c8d-7400-8774-8294892e60c7",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "puppylpg <shininglhb@163.com>"
+    }
+  }
+}
