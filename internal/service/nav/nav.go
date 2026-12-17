@@ -31,12 +31,13 @@ import (
 // names are snake_case to match the frontend DatasetNavNode contract and the
 // Python GET /navigation payload exactly.
 type NavNode struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	DocCount    int    `json:"doc_count"`
-	Type        string `json:"type"`
-	DocID       string `json:"doc_id,omitempty"`
-	HasChildren bool   `json:"has_children"`
+	CompiledChunkID string `json:"compiled_chunk_id,omitempty"`
+	Name            string `json:"name"`
+	Description     string `json:"description"`
+	DocCount        int    `json:"doc_count"`
+	Type            string `json:"type"`
+	DocID           string `json:"doc_id,omitempty"`
+	HasChildren     bool   `json:"has_children"`
 	// Parent is the tree edge: the parent cluster's name, or "root" for a
 	// depth-0 cluster. A search result returns matched leaves TOGETHER with the
 	// cluster path above them, so the caller nests the flat list into one tree

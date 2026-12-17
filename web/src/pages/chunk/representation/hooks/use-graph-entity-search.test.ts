@@ -126,6 +126,16 @@ describe('useGraphEntitySearch handleSelectEntity', () => {
     expect(result.current.graphSelectValue).toBe('');
     expect(mockFetchDocumentStructureGraph).toHaveBeenLastCalledWith('');
   });
+
+  it('keeps the compiled chunk address even when the node has no source anchors', () => {
+    const { result } = setupHook([
+      { id: 'node', name: '武松', compiled_chunk_id: 'compiled' },
+    ]);
+    act(() => result.current.handleNodeClick({ id: 'node', name: '武松' }));
+    expect(result.current.inspection?.id).toBe('compiled');
+    act(() => result.current.handleSelectEntity(''));
+    expect(result.current.inspection).toBeNull();
+  });
 });
 
 describe('useGraphEntitySearch keyword channel sync', () => {

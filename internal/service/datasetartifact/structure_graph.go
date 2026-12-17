@@ -189,13 +189,14 @@ func projectEntity(row map[string]interface{}) StructureGraphNode {
 	}
 	chunkIDs := graphSourceChunkIDs(payload, row)
 	node := StructureGraphNode{
-		"aliases":          aliases,
-		"mention_count":    1,
-		"name":             name,
-		"source_chunk_ids": chunkIDs,
-		"source_doc_ids":   graphSourceDocIDs(payload, row),
-		"type":             typ,
-		"description":      desc,
+		"compiled_chunk_id": common.FirstEngineString(row["id"]),
+		"aliases":           aliases,
+		"mention_count":     1,
+		"name":              name,
+		"source_chunk_ids":  chunkIDs,
+		"source_doc_ids":    graphSourceDocIDs(payload, row),
+		"type":              typ,
+		"description":       desc,
 	}
 	if mc, ok := graphMentionCount(row); ok {
 		node["mention_count"] = mc
@@ -288,14 +289,17 @@ func projectRelation(row map[string]interface{}) StructureGraphRelation {
 	}
 	if src == "" || tgt == "" || graphIsInvalidSentinel(src) || graphIsInvalidSentinel(tgt) {
 		// Fall back to the authoritative *_entity_kwd columns.
-		fallbackSrc := strings.TrimSpace(common.FirstEngineString(row["from_entity_kwd"]))
-		fallbackTgt := strings.TrimSpace(common.FirstEngineString(row["to_entity_kwd"]))
-		if fallbackSrc != "" && fallbackTgt != "" {
-			return StructureGraphRelation{"from": fallbackSrc, "to": fallbackTgt, "type": typ, "source_doc_ids": graphSourceDocIDs(payload, row)}
+		src = strings.TrimSpace(common.FirstEngineString(row["from_entity_kwd"]))
+		tgt = strings.TrimSpace(common.FirstEngineString(row["to_entity_kwd"]))
+		if src == "" || tgt == "" {
+			return nil
 		}
-		return nil
 	}
-	return StructureGraphRelation{"from": src, "to": tgt, "type": typ, "source_doc_ids": graphSourceDocIDs(payload, row)}
+	return StructureGraphRelation{
+		"compiled_chunk_id": common.FirstEngineString(row["id"]),
+		"from":              src, "to": tgt, "type": typ,
+		"source_doc_ids": graphSourceDocIDs(payload, row),
+	}
 }
 
 func graphSourceDocIDs(payload, row map[string]interface{}) []string {

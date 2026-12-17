@@ -7,6 +7,7 @@ export type StructureTemplateKind =
   | 'raptor';
 
 export interface IStructureGraphEntity {
+  compiled_chunk_id?: string;
   id?: string;
   name?: string;
   aliases?: string[];
@@ -51,6 +52,7 @@ export interface IClaimsResponse {
 }
 
 export interface IStructureGraphRelation {
+  compiled_chunk_id?: string;
   from: string;
   to: string;
   type?: string;

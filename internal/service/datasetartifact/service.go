@@ -420,18 +420,19 @@ func containsFold(s, lowerKeyword string) bool {
 // content_md_rendered to match the frontend IArtifactPage contract, which
 // renders the page's Markdown body directly.
 type WikiPageDetail struct {
-	Slug           string   `json:"slug"`
-	Title          string   `json:"title"`
-	PageType       string   `json:"page_type"`
-	Topic          string   `json:"topic"`
-	ContentMd      string   `json:"content_md_rendered"`
-	Summary        string   `json:"summary"`
-	EntityNames    []string `json:"entity_names"`
-	Outlinks       []string `json:"outlinks"`
-	RelatedKbPages []string `json:"related_kb_pages"`
-	SourceChunkIDs []string `json:"source_chunk_ids"`
-	SourceDocIDs   []string `json:"source_doc_ids"`
-	CanEdit        bool     `json:"can_edit"`
+	CompiledChunkID string   `json:"compiled_chunk_id,omitempty"`
+	Slug            string   `json:"slug"`
+	Title           string   `json:"title"`
+	PageType        string   `json:"page_type"`
+	Topic           string   `json:"topic"`
+	ContentMd       string   `json:"content_md_rendered"`
+	Summary         string   `json:"summary"`
+	EntityNames     []string `json:"entity_names"`
+	Outlinks        []string `json:"outlinks"`
+	RelatedKbPages  []string `json:"related_kb_pages"`
+	SourceChunkIDs  []string `json:"source_chunk_ids"`
+	SourceDocIDs    []string `json:"source_doc_ids"`
+	CanEdit         bool     `json:"can_edit"`
 }
 
 // GetWikiPage returns a single wiki page by page_type and slug.
@@ -471,17 +472,18 @@ func (s *DatasetArtifactService) GetWikiPage(ctx context.Context, tenantID, data
 		detailSlug = strings.TrimPrefix(detailSlug, detailPageType+"/")
 	}
 	detail := &WikiPageDetail{
-		Slug:           detailSlug,
-		Title:          common.FirstEngineString(c["title_kwd"]),
-		PageType:       detailPageType,
-		Topic:          kccommon.NormalizeWikiTopicPath(common.FirstEngineString(c["topic_kwd"])),
-		ContentMd:      content,
-		Summary:        common.FirstEngineString(c["summary_with_weight"]),
-		EntityNames:    toStringSlice(c["entity_names_kwd"]),
-		Outlinks:       toStringSlice(c["outlinks_kwd"]),
-		RelatedKbPages: toStringSlice(c["related_kb_pages_kwd"]),
-		SourceChunkIDs: toStringSlice(c["source_chunk_ids"]),
-		SourceDocIDs:   toStringSlice(c["source_doc_ids"]),
+		CompiledChunkID: common.FirstEngineString(c["id"]),
+		Slug:            detailSlug,
+		Title:           common.FirstEngineString(c["title_kwd"]),
+		PageType:        detailPageType,
+		Topic:           kccommon.NormalizeWikiTopicPath(common.FirstEngineString(c["topic_kwd"])),
+		ContentMd:       content,
+		Summary:         common.FirstEngineString(c["summary_with_weight"]),
+		EntityNames:     toStringSlice(c["entity_names_kwd"]),
+		Outlinks:        toStringSlice(c["outlinks_kwd"]),
+		RelatedKbPages:  toStringSlice(c["related_kb_pages_kwd"]),
+		SourceChunkIDs:  toStringSlice(c["source_chunk_ids"]),
+		SourceDocIDs:    toStringSlice(c["source_doc_ids"]),
 	}
 	return detail, nil
 }

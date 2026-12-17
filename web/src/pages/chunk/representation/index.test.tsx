@@ -1,14 +1,33 @@
 import { CompilationTemplateKind } from '@/constants/compilation';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import Representation from '.';
 
 const mockKnowledgeGraphView = jest.fn();
 const mockRepresentationRenderer = jest.fn();
 
+jest.mock('@/hooks/route-hook', () => ({
+  useGetKnowledgeSearchParams: () => ({ knowledgeId: 'dataset' }),
+}));
+
+jest.mock('@/components/compiled-chunk-sheet', () => ({
+  CompiledChunkSheet: ({
+    datasetId,
+    selection,
+  }: {
+    datasetId: string;
+    selection: { id: string } | null;
+  }) =>
+    selection ? (
+      <div>
+        {datasetId}/{selection.id}
+      </div>
+    ) : null,
+}));
+
 jest.mock('@/components/structure-graph/knowledge-graph-view', () => ({
-  KnowledgeGraphView: (props: unknown) => {
+  KnowledgeGraphView: (props: { toolbarAction?: React.ReactNode }) => {
     mockKnowledgeGraphView(props);
-    return <div data-testid="shared-graph-view" />;
+    return <div data-testid="shared-graph-view">{props.toolbarAction}</div>;
   },
 }));
 
@@ -96,4 +115,22 @@ describe('Representation graph layout', () => {
     expect(screen.getByTestId('representation-renderer')).toBeInTheDocument();
     expect(screen.queryByTestId('shared-graph-view')).not.toBeInTheDocument();
   });
+
+  it.each([true, false])(
+    'opens the compiled record beside source navigation (graph %s)',
+    (isGraph) => {
+      const graphSearch = {
+        ...createGraphSearch(isGraph),
+        inspection: { id: 'compiled', title: '武松' },
+      };
+      render(<Representation graphSearch={graphSearch as never} />);
+      expect(screen.queryByText('dataset/compiled')).not.toBeInTheDocument();
+      fireEvent.click(
+        screen.getByRole('button', {
+          name: 'knowledgeCompilation.inspectChunk',
+        }),
+      );
+      expect(screen.getByText('dataset/compiled')).toBeVisible();
+    },
+  );
 });

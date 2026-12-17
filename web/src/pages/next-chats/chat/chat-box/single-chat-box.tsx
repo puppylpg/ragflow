@@ -1,6 +1,7 @@
 import { NextMessageInput } from '@/components/message-input/next';
 import { useChatSessionAccess } from '@/ee/pages/next-chats/chat-session-access';
 import MessageItem from '@/components/message-item';
+import { TraceInspectProvider } from '@/components/message-item/trace-inspect-provider';
 import PdfSheet from '@/components/pdf-drawer';
 import { useClickDrawer } from '@/components/pdf-drawer/hooks';
 import { SettingsFormContainer } from '@/components/settings-form-container';
@@ -57,6 +58,16 @@ export function SingleChatBox({ conversation }: IProps) {
   const isReadOnlyConversation =
     conversation.source === ChatSessionSource.EmbedWeb ||
     conversation.source === ChatSessionSource.ChatChannel;
+  const showRetrievalTrace =
+    !isReadOnlyConversation && currentDialog.prompt_config?.quote !== false;
+  const traceDatasetId =
+    showRetrievalTrace &&
+    userInfo.id &&
+    sessionAccess.canSend &&
+    currentDialog.dataset_ids?.length === 1 &&
+    (!conversation.id || conversation.id === conversationId)
+      ? currentDialog.dataset_ids[0]
+      : undefined;
   const { visible, hideModal, documentId, selectedChunk, clickDocumentButton } =
     useClickDrawer();
 
@@ -93,47 +104,49 @@ export function SingleChatBox({ conversation }: IProps) {
         ref={messageContainerRef}
         className="p-5 flex-1 overflow-auto min-h-0 scrollbar-auto"
       >
-        <VirtualMessageList
-          className="w-full pr-5"
-          items={messages ?? []}
-          virtualizer={virtualizer}
-          renderItem={(message, i) => (
-            <MessageItem
-              loading={
-                message.role === MessageType.Assistant &&
-                sendLoading &&
-                (messages?.length ?? 0) - 1 === i
-              }
-              nickname={userInfo.nickname}
-              avatar={userInfo.avatar}
-              avatarDialog={currentDialog.icon}
-              item={message}
-              showRetrievalTrace={
-                !isReadOnlyConversation &&
-                currentDialog.prompt_config?.quote !== false
-              }
-              reference={messageReferences.get(message) ?? EmptyReference}
-              clickDocumentButton={clickDocumentButton}
-              index={i}
-              isLast={(messages?.length ?? 0) - 1 === i}
-              removeMessageById={
-                isReadOnlyConversation || !sessionAccess.canDeleteMessages
-                  ? undefined
-                  : removeMessageById
-              }
-              showLikeButton={
-                !isReadOnlyConversation && sessionAccess.canFeedback
-              }
-              deleteDisabled={message.awaitingServerId}
-              regenerateMessage={
-                isReadOnlyConversation || !sessionAccess.canSend
-                  ? undefined
-                  : regenerateMessage
-              }
-              sendLoading={sendLoading}
-            />
-          )}
-        />
+        <TraceInspectProvider
+          key={JSON.stringify([conversationId, traceDatasetId])}
+          datasetId={traceDatasetId}
+        >
+          <VirtualMessageList
+            className="w-full pr-5"
+            items={messages ?? []}
+            virtualizer={virtualizer}
+            renderItem={(message, i) => (
+              <MessageItem
+                loading={
+                  message.role === MessageType.Assistant &&
+                  sendLoading &&
+                  (messages?.length ?? 0) - 1 === i
+                }
+                nickname={userInfo.nickname}
+                avatar={userInfo.avatar}
+                avatarDialog={currentDialog.icon}
+                item={message}
+                showRetrievalTrace={showRetrievalTrace}
+                reference={messageReferences.get(message) ?? EmptyReference}
+                clickDocumentButton={clickDocumentButton}
+                index={i}
+                isLast={(messages?.length ?? 0) - 1 === i}
+                removeMessageById={
+                  isReadOnlyConversation || !sessionAccess.canDeleteMessages
+                    ? undefined
+                    : removeMessageById
+                }
+                showLikeButton={
+                  !isReadOnlyConversation && sessionAccess.canFeedback
+                }
+                deleteDisabled={message.awaitingServerId}
+                regenerateMessage={
+                  isReadOnlyConversation || !sessionAccess.canSend
+                    ? undefined
+                    : regenerateMessage
+                }
+                sendLoading={sendLoading}
+              />
+            )}
+          />
+        </TraceInspectProvider>
       </div>
 
       <div className="p-5 pt-0">

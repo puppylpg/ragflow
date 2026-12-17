@@ -1,6 +1,7 @@
 import { useFetchDocumentsByIds } from '@/hooks/use-document-request';
 import {
   useFetchArtifactPage,
+  useKnowledgeBaseId,
   useUpdateArtifactPage,
 } from '@/hooks/use-knowledge-request';
 import type { Docagg } from '@/interfaces/database/chat';
@@ -13,6 +14,7 @@ import { useCallback, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import MarkdownEditor from '@/components/markdown-editor';
+import { CompiledChunkButton } from '@/components/structure-graph/compiled-chunk-button';
 import { ReferenceDocumentList } from '@/components/next-message-item/reference-document-list';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -61,6 +63,7 @@ export function WikiDetailContentBasic({
   onSelectArtifact,
 }: WikiDetailContentBasicProps) {
   const { t } = useTranslation();
+  const datasetId = useKnowledgeBaseId();
   const { data: pageData, loading } = useFetchArtifactPage(selectedArtifact);
   const { updateArtifactPage, loading: saving } = useUpdateArtifactPage();
   const isPageLoading =
@@ -200,18 +203,28 @@ export function WikiDetailContentBasic({
             </Button>
           </div>
         )}
-        <div className="flex items-start justify-between gap-4">
+        <div className="flex flex-wrap items-start justify-between gap-4">
           {isPageLoading ? (
             <Skeleton className="mt-1 h-9 w-2/3 max-w-md" />
           ) : (
-            <h1 className="text-3xl font-semibold text-text-primary">
+            <h1 className="min-w-0 flex-1 text-3xl font-semibold text-text-primary [overflow-wrap:anywhere]">
               {title || selectedArtifact.title}
             </h1>
           )}
           {isPageLoading ? (
             <Skeleton className="size-8 shrink-0" />
           ) : (
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {pageData?.compiled_chunk_id &&
+                pageData.slug === selectedArtifact.slug && (
+                  <CompiledChunkButton
+                    datasetId={datasetId}
+                    selection={{
+                      id: pageData.compiled_chunk_id,
+                      title: pageData.title,
+                    }}
+                  />
+                )}
               {isDirty && canEdit ? (
                 <>
                   <Button

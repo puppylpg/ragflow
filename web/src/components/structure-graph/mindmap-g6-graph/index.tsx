@@ -117,7 +117,7 @@ function MindMapG6Graph({
         if (nodeId === SyntheticMindMapRootId) return;
         const nodeData = graph!.getNodeData(nodeId);
         const data = nodeData.data as MindMapNodeData | undefined;
-        if (data?.source_chunk_ids?.length) {
+        if (data) {
           const payload: MindMapNodeValue = {
             id: nodeId,
             name: data.name || nodeId,

@@ -91,7 +91,7 @@ export function RepresentationRenderer({
   const getKnowledgeGraphNodeColor = useKnowledgeGraphNodeColor();
   const handleTreeItemClick = useCallback(
     (item: TreeDataItem | undefined) => {
-      if (item?.source_chunk_ids?.length) {
+      if (item) {
         onNodeClick?.({
           id: item.id,
           name: item.name,
@@ -110,22 +110,11 @@ export function RepresentationRenderer({
 
   const handleArtifactNodeClick = useCallback(
     (node: IArtifactGraphEntity) => {
-      if (node.source_chunk_ids?.length) {
-        onNodeClick?.({
-          id: node.slug,
-          name: node.name,
-          source_chunk_ids: node.source_chunk_ids,
-        });
-      }
-    },
-    [onNodeClick],
-  );
-
-  const handleMindMapNodeClick = useCallback(
-    (node: ClickableNode) => {
-      if (node.source_chunk_ids?.length) {
-        onNodeClick?.(node);
-      }
+      onNodeClick?.({
+        id: node.slug,
+        name: node.name,
+        source_chunk_ids: node.source_chunk_ids,
+      });
     },
     [onNodeClick],
   );
@@ -200,11 +189,7 @@ export function RepresentationRenderer({
     case CompilationTemplateKind.MindMap:
       return (
         <div className="mt-6 flex-1 min-h-0">
-          <MindMapG6Graph
-            template={template}
-            show
-            onNodeClick={handleMindMapNodeClick}
-          />
+          <MindMapG6Graph template={template} show onNodeClick={onNodeClick} />
         </div>
       );
     case CompilationTemplateKind.SessionGraph:
@@ -223,11 +208,7 @@ export function RepresentationRenderer({
     case CompilationTemplateKind.SessionEssence:
       return (
         <div className="mt-6 flex-1 min-h-0">
-          <MindMapG6Graph
-            template={template}
-            show
-            onNodeClick={handleMindMapNodeClick}
-          />
+          <MindMapG6Graph template={template} show onNodeClick={onNodeClick} />
         </div>
       );
     case CompilationTemplateKind.Empty:

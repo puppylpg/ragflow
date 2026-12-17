@@ -1,3 +1,4 @@
+import { CompiledChunkButton } from '@/components/structure-graph/compiled-chunk-button';
 import { GenerateStatus } from '@/constants/knowledge';
 import { useTranslation } from 'react-i18next';
 
@@ -12,6 +13,7 @@ import { NavTreeLeftPanel } from './nav-tree-left-panel';
 export function NavTreeView(viewProps: CompilationViewProps) {
   const { t } = useTranslation();
   const {
+    kbId,
     navList,
     navLoading,
     navError,
@@ -72,8 +74,8 @@ export function NavTreeView(viewProps: CompilationViewProps) {
     >
       {selectedNode ? (
         <section className="flex flex-col h-full">
-          <header className="px-4 py-3 border-b border-border-button space-y-1">
-            <h3 className="text-sm font-medium text-text-primary">
+          <header className="flex flex-wrap items-center gap-2 px-4 py-3 border-b border-border-button">
+            <h3 className="min-w-0 flex-1 text-sm font-medium text-text-primary [overflow-wrap:anywhere]">
               {selectedNode.name}
             </h3>
             {selectedNode.doc_count !== undefined && (
@@ -82,6 +84,12 @@ export function NavTreeView(viewProps: CompilationViewProps) {
                   count: selectedNode.doc_count,
                 })}
               </span>
+            )}
+            {selectedNode.compilation && (
+              <CompiledChunkButton
+                datasetId={kbId}
+                selection={selectedNode.compilation}
+              />
             )}
           </header>
           <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3 text-sm text-text-primary space-y-4">

@@ -1,4 +1,5 @@
 export interface DatasetNavNode {
+  compiled_chunk_id?: string;
   name: string;
   description: string;
   doc_count: number;

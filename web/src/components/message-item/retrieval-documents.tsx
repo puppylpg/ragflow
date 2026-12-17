@@ -17,6 +17,7 @@ import type {
 import { cn } from '@/lib/utils';
 import { BookOpen, ChevronDown, FileText, GitFork, Quote } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { TraceInspectButton } from './trace-inspect-button';
 
 function useTraceLabels() {
   return useTranslation('translation', {
@@ -54,7 +55,13 @@ function LinkedExcerpts({ excerpts }: { excerpts: string[] }) {
   );
 }
 
-function Outline({ document }: { document: RetrievedStructure }) {
+function Outline({
+  document,
+  scope,
+}: {
+  document: RetrievedStructure;
+  scope?: string;
+}) {
   const { t } = useTraceLabels();
   const focused = document.mode === 'focused';
   return (
@@ -78,7 +85,17 @@ function Outline({ document }: { document: RetrievedStructure }) {
               )}
               <div className="rounded-md bg-bg-card px-2.5 py-1.5">
                 <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-                  <bdi className="min-w-0 text-sm font-medium">{item.name}</bdi>
+                  <TraceInspectButton
+                    target={{
+                      kind: scope ?? '',
+                      document: document.document,
+                      name: item.name,
+                    }}
+                  >
+                    <bdi className="min-w-0 text-sm font-medium">
+                      {item.name}
+                    </bdi>
+                  </TraceInspectButton>
                   {!!item.matched?.length && (
                     <span className="min-w-0 text-accent-primary">
                       {t('match')} <bdi>{item.matched.join(' · ')}</bdi>
@@ -148,7 +165,7 @@ export function RetrievedDocuments({
             </span>
           </AccordionTrigger>
           <AccordionContent>
-            <Outline document={doc} />
+            <Outline document={doc} scope={scope} />
           </AccordionContent>
         </AccordionItem>
       ))}
@@ -181,6 +198,9 @@ export function RetrievedWiki({ pages }: { pages: RetrievedWikiPage[] }) {
             </span>
           </AccordionTrigger>
           <AccordionContent className="space-y-2">
+            <TraceInspectButton
+              target={{ kind: 'wiki', name: page.title, slug: page.slug }}
+            />
             {page.excerpt && (
               <p
                 dir="auto"

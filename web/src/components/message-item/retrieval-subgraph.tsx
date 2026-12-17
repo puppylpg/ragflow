@@ -5,6 +5,7 @@ import { ArrowLeft, ArrowLeftRight, ArrowRight, Network } from 'lucide-react';
 import { useMemo, useState, type MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { HopGraph } from './retrieval-hop-graph';
+import { TraceInspectButton } from './trace-inspect-button';
 
 const TranslationOptions = { keyPrefix: 'chat.retrievalTrace.graphView' };
 type GraphNode = RetrievalGraph['nodes'][number];
@@ -229,6 +230,11 @@ export function RetrievalSubgraph({ graph }: { graph: RetrievalGraph }) {
               <span className="ms-2 text-text-secondary">
                 {focused.hop ? t('hop', { hop: focused.hop }) : t('seeds')}
               </span>
+              <div className="empty:hidden">
+                <TraceInspectButton
+                  target={{ kind: 'graph', name: focused.name }}
+                />
+              </div>
               {focused.description && (
                 <div className="mt-1">
                   <bdi>{focused.description}</bdi>

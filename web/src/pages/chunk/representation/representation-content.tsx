@@ -1,11 +1,13 @@
 import { ExpandableSearchInput } from '@/components/expandable-search-input';
 import { SelectWithSearch } from '@/components/originui/select-with-search';
+import { CompiledChunkButton } from '@/components/structure-graph/compiled-chunk-button';
 import { KnowledgeGraphView } from '@/components/structure-graph/knowledge-graph-view';
 import {
   type ClickableNode,
   RepresentationRenderer,
 } from '@/components/structure-graph/representation-renderer';
 import { SkeletonCard } from '@/components/skeleton-card';
+import { useGetKnowledgeSearchParams } from '@/hooks/route-hook';
 import { cn } from '@/lib/utils';
 import { useTranslation } from 'react-i18next';
 import { type useGraphEntitySearch } from './hooks/use-graph-entity-search';
@@ -20,11 +22,13 @@ export function RepresentationContent({
   onNodeClick,
 }: RepresentationContentProps) {
   const { t } = useTranslation();
+  const { knowledgeId } = useGetKnowledgeSearchParams();
   const {
     data,
     loading,
     templates,
     selectedTemplate,
+    inspection,
     isGraphKind,
     entityOptions,
     searchKeyword,
@@ -37,6 +41,9 @@ export function RepresentationContent({
 
   const showGraphView =
     isGraphKind && !(loading && !data) && templates.length > 0;
+  const inspectButton = inspection && (
+    <CompiledChunkButton datasetId={knowledgeId} selection={inspection} />
+  );
 
   return (
     <section
@@ -56,10 +63,11 @@ export function RepresentationContent({
           onSelectEntity={handleSelectEntity}
           onSearch={handleNoMatchEnter}
           onNodeClick={onNodeClick}
+          toolbarAction={inspectButton}
         />
       ) : (
         <>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <div className="min-w-0">
               {isGraphKind ? (
                 <SelectWithSearch
@@ -79,6 +87,7 @@ export function RepresentationContent({
                 />
               )}
             </div>
+            {inspectButton}
           </div>
           {loading && !data && <SkeletonCard className="mt-6" />}
           {!(loading && !data) && templates.length === 0 && (

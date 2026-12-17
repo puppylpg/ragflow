@@ -1,3 +1,9 @@
+import type { CompiledSelection } from '@/components/compiled-chunk-sheet';
+import {
+  getEntityDescription,
+  getEntityDisplayName,
+} from '@/components/structure-graph/adapters';
+import { compiledSelection } from '@/components/structure-graph/compiled-selection';
 import { GenerateType } from '@/constants/knowledge';
 import {
   useGenerateStatus,
@@ -21,7 +27,10 @@ import { useDebounce } from 'ahooks';
 import { trim } from 'lodash';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
-import { searchPreloadDocIds } from '../utils/nav-tree';
+import {
+  type NavEntityClickHandler,
+  searchPreloadDocIds,
+} from '../utils/nav-tree';
 import { useRunEndEffect } from './use-run-end-effect';
 
 // NAV_SEARCH_PRELOAD_LIMIT bounds how many chapter trees a search preloads: one
@@ -29,6 +38,7 @@ import { useRunEndEffect } from './use-run-end-effect';
 const NAV_SEARCH_PRELOAD_LIMIT = 20;
 
 export interface SelectedNavNode {
+  compilation?: CompiledSelection | null;
   parentName: string | null;
   name: string;
   description: string;
@@ -175,6 +185,7 @@ export function useCompilationNav() {
   const { status: navStatus } = useGenerateStatus(navRunData);
 
   const handleCompileRunEnd = useCallback(() => {
+    setSelectedNode(null);
     queryClient.invalidateQueries({ queryKey: DatasetNavKeys.all(kbId) });
     // The chapter trees are keyed by document, not by the nav tree, so the nav
     // invalidation above leaves them stale — including the ones the search
@@ -223,6 +234,9 @@ export function useCompilationNav() {
   const handleNodeClick = useCallback(
     (node: DatasetNavNode, parentName: string | null) => {
       setSelectedNode({
+        compilation: node.compiled_chunk_id
+          ? { id: node.compiled_chunk_id, title: node.name }
+          : null,
         parentName,
         name: node.name,
         description: node.description,
@@ -246,12 +260,13 @@ export function useCompilationNav() {
     [loadChildren, loadStructure],
   );
 
-  const handleEntityClick = useCallback(
-    (docNode: DatasetNavNode, name: string, description: string) => {
+  const handleEntityClick = useCallback<NavEntityClickHandler>(
+    (docNode, entity, template) => {
       setSelectedNode({
+        compilation: compiledSelection(template, entity),
         parentName: docNode.name,
-        name,
-        description,
+        name: getEntityDisplayName(entity),
+        description: getEntityDescription(entity),
         docId: docNode.doc_id,
       });
     },
@@ -259,6 +274,7 @@ export function useCompilationNav() {
   );
 
   return {
+    kbId,
     navList,
     navLoading,
     navError,

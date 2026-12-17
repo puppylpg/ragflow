@@ -530,6 +530,42 @@ func (h *DatasetArtifactHandler) ListStructures(c *gin.Context) {
 	common.RespondSuccess(c, resp, "success")
 }
 
+// GetCompiledChunk reads one rendered product and a bounded page of its original passages.
+func (h *DatasetArtifactHandler) GetCompiledChunk(c *gin.Context) {
+	datasetID := c.Param("dataset_id")
+	_, tenantID, _ := h.datasetOwner(c, datasetID)
+	if tenantID == "" {
+		return
+	}
+	offset, offsetErr := strconv.Atoi(c.DefaultQuery("offset", "0"))
+	limit, limitErr := strconv.Atoi(c.DefaultQuery("limit", "5"))
+	if offsetErr != nil || limitErr != nil || offset < 0 || limit < 1 {
+		common.RespondError(c, common.CodeArgumentError, "expected offset >= 0 and limit >= 1")
+		return
+	}
+	ctx := c.Request.Context()
+	detail, err := h.svc.GetCompiledChunk(ctx, tenantID, datasetID, c.Param("chunk_id"), offset, limit, func(ids []string) (bool, error) {
+		visible, err := readableArtifactSources(c, datasetID, [][]string{ids})
+		if err != nil || len(visible) == 0 || !visible[0] {
+			return false, err
+		}
+		// Only accept documents that still belong to this dataset and are
+		// individually readable, including the contributors to merged rows.
+		readable, err := service.ListReadableDocumentIDs(ctx, []string{datasetID}, ids)
+		return len(readable) == len(ids), err
+	})
+	if err != nil {
+		common.Error("failed to retrieve compiled chunk", err)
+		common.RespondError(c, common.CodeServerError, "failed to retrieve compiled chunk")
+		return
+	}
+	if detail == nil {
+		common.RespondError(c, common.CodeNotFound, "compiled chunk not found")
+		return
+	}
+	common.RespondSuccess(c, detail, "success")
+}
+
 // AnySkill handles HEAD /skills — any skill artifact present?
 func (h *DatasetArtifactHandler) AnySkill(c *gin.Context) {
 	_, tenantID, _ := h.datasetOwner(c, c.Param("dataset_id"))

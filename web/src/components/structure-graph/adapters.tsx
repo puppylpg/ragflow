@@ -71,7 +71,7 @@ function normalizeEntity(entity: IStructureGraphEntity) {
   return { ...entity, id, name };
 }
 
-function getEntityDescription(entity: IStructureGraphEntity): string {
+export function getEntityDescription(entity: IStructureGraphEntity): string {
   return entity.description ?? entity.discription ?? '';
 }
 
@@ -209,6 +209,14 @@ function buildUniqueTreeDataItems(
 // so templates compiled before the rename render the same way.
 const PAGE_INDEX_NON_TREE_TYPES = new Set(['claim', 'fact', 'conclusion']);
 
+export function isPageIndexClaim(entity: IStructureGraphEntity) {
+  return PAGE_INDEX_NON_TREE_TYPES.has(
+    String(entity.type ?? '')
+      .trim()
+      .toLowerCase(),
+  );
+}
+
 export function adaptPageIndexToTreeData(
   template: IStructureGraphTemplate,
 ): TreeDataItem[] {
@@ -216,12 +224,7 @@ export function adaptPageIndexToTreeData(
   // dropped by the builder, so headings whose only children were claims simply
   // become leaves instead of dangling.
   const entities = (template.entities ?? []).filter(
-    (entity) =>
-      !PAGE_INDEX_NON_TREE_TYPES.has(
-        String((entity as { type?: string })?.type ?? '')
-          .trim()
-          .toLowerCase(),
-      ),
+    (entity) => !isPageIndexClaim(entity),
   );
   return buildTreeDataItems(entities, template.relations, ['include'], true);
 }

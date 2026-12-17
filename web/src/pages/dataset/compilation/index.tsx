@@ -33,7 +33,11 @@ export default function Compilation() {
       {viewMode === ViewMode.Skills && <SkillsView />}
       {viewMode === ViewMode.Tree && <NavTreeView {...viewProps} />}
       {structureKind && (
-        <DatasetStructureView kind={structureKind} {...viewProps} />
+        <DatasetStructureView
+          key={structureKind}
+          kind={structureKind}
+          {...viewProps}
+        />
       )}
     </SidebarPageFrame>
   );

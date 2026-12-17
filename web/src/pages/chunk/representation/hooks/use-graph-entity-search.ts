@@ -3,6 +3,7 @@ import {
   findEntityDisplayNameByKeyword,
   getEntityDisplayName,
 } from '@/components/structure-graph/adapters';
+import { compiledSelection } from '@/components/structure-graph/compiled-selection';
 import { type ClickableNode } from '@/components/structure-graph/representation-renderer';
 import { CompilationTemplateKind } from '@/constants/compilation';
 import { useFetchDocumentStructureGraph } from '@/hooks/use-document-request';
@@ -15,7 +16,7 @@ export function useGraphEntitySearch(
 ) {
   const [graphKeywords, setGraphKeywords] = useState('');
   const [searchKeyword, setSearchKeyword] = useState(''); // ExpandableSearchInput value
-  const [selectedNodeId, setSelectedNodeId] = useState(''); // entity name
+  const [selectedNodeId, setSelectedNodeId] = useState('');
 
   // Non-graph kinds search server-side with the same ?keywords= query the
   // graph-kind Enter search uses; the two inputs never show at once, and the
@@ -48,13 +49,23 @@ export function useGraphEntitySearch(
 
   // Only refill the select when the selected entity is still in the current
   // graph data, to avoid showing raw text with no matching option
+  const selectedEntity = useMemo(() => {
+    if (!selectedNodeId) return;
+    return selectedTemplate?.entities.find((entity) =>
+      isGraphKind
+        ? getEntityDisplayName(entity) === selectedNodeId
+        : (entity.id ?? entity.name) === selectedNodeId,
+    );
+  }, [selectedTemplate, selectedNodeId, isGraphKind]);
   const selectedEntityName =
-    selectedNodeId &&
-    (selectedTemplate?.entities ?? []).some(
-      (entity) => getEntityDisplayName(entity) === selectedNodeId,
-    )
-      ? selectedNodeId
-      : '';
+    isGraphKind && selectedEntity ? selectedNodeId : '';
+  const inspection = useMemo(
+    () =>
+      selectedTemplate
+        ? compiledSelection(selectedTemplate, selectedEntity)
+        : null,
+    [selectedTemplate, selectedEntity],
+  );
 
   // Picking an option behaves like an Enter search: refetch the server-side
   // keyword subgraph for that entity (fresh graph + entity count) and keep the
@@ -112,9 +123,7 @@ export function useGraphEntitySearch(
   // then forwards to chunk navigation like before
   const handleNodeClick = useCallback(
     (node: ClickableNode) => {
-      if (isGraphKind && node.name) {
-        setSelectedNodeId(node.name);
-      }
+      setSelectedNodeId(isGraphKind ? node.name || node.id : node.id);
       if (!node.source_chunk_ids?.length) return;
       onNodeClick?.(node);
     },
@@ -137,6 +146,7 @@ export function useGraphEntitySearch(
     templates,
     selectedTemplateId,
     selectedTemplate,
+    inspection,
     isGraphKind,
     entityOptions,
     searchKeyword,

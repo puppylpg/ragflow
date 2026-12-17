@@ -221,6 +221,8 @@ const apiEndpoints = {
     `${restAPIv1}/datasets/${datasetId}/artifacts/graph`,
   artifactsStructure: (datasetId: string) =>
     `${restAPIv1}/datasets/${datasetId}/artifacts/structure`,
+  compiledChunk: (datasetId: string, chunkId: string) =>
+    `${restAPIv1}/datasets/${datasetId}/compilation/chunks/${encodeURIComponent(chunkId)}`,
   clearWiki: (datasetId: string) =>
     `${restAPIv1}/datasets/${datasetId}/artifacts`,
   getDatasetSkillTree: (datasetId: string) =>

@@ -229,6 +229,7 @@ export interface IArtifactTopic {
 }
 
 export interface IArtifactPage {
+  compiled_chunk_id?: string;
   slug: string;
   title: string;
   page_type: string;

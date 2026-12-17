@@ -8,7 +8,7 @@ import { Modal } from '@/components/ui/modal/modal';
 import { RAGFlowTooltip } from '@/components/ui/tooltip';
 import { type IStructureGraphTemplate } from '@/interfaces/database/document-structure';
 import { Maximize2, Minimize2 } from 'lucide-react';
-import { useCallback, useState } from 'react';
+import { type ReactNode, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   type ClickableNode,
@@ -29,6 +29,7 @@ type KnowledgeGraphViewProps = {
   onSelectEntity: (name: string) => void;
   onSearch: (keywords: string) => void;
   onNodeClick?: (node: ClickableNode) => void;
+  toolbarAction?: ReactNode;
 };
 
 export function KnowledgeGraphView({
@@ -41,6 +42,7 @@ export function KnowledgeGraphView({
   onSelectEntity,
   onSearch,
   onNodeClick,
+  toolbarAction,
 }: KnowledgeGraphViewProps) {
   const { t } = useTranslation();
   const [isExpanded, setIsExpanded] = useState(false);
@@ -56,7 +58,7 @@ export function KnowledgeGraphView({
   const graphContent = (
     <div className="flex min-h-0 flex-1 flex-col">
       <div
-        className="flex items-center gap-3 px-4 pt-4"
+        className="flex flex-wrap items-center gap-3 px-4 pt-4"
         data-testid="graph-toolbar"
       >
         <div className="min-w-0 max-w-60 flex-1">
@@ -72,6 +74,7 @@ export function KnowledgeGraphView({
             disableAutoSelectOnEnter
           />
         </div>
+        {toolbarAction}
         <div className="ml-auto flex shrink-0 items-center gap-2">
           {totalEntities !== undefined && returnedEntities !== undefined && (
             <GraphEntityCount

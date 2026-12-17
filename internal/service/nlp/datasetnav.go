@@ -69,7 +69,7 @@ const (
 // Python-era name column, the parent edge, the payload (description), and the
 // leaf's document id.
 var navNodeSelectFields = []string{
-	"name", "title_kwd", "docnm_kwd", "parent_kwd", "depth_int",
+	"id", "name", "title_kwd", "docnm_kwd", "parent_kwd", "depth_int",
 	"content_with_weight", "doc_count_int", "type_kwd", "doc_id",
 }
 
@@ -605,11 +605,12 @@ func (s *NavService) nodeFromRow(row map[string]interface{}, fallbackType string
 		name = ""
 	}
 	node := nav.NavNode{
-		Name:     name,
-		DocCount: intValue(row["doc_count_int"]),
-		Type:     fallbackType,
-		DocID:    common.FirstEngineString(row["doc_id"]),
-		Parent:   common.FirstEngineString(row["parent_kwd"]),
+		CompiledChunkID: common.FirstEngineString(row["id"]),
+		Name:            name,
+		DocCount:        intValue(row["doc_count_int"]),
+		Type:            fallbackType,
+		DocID:           common.FirstEngineString(row["doc_id"]),
+		Parent:          common.FirstEngineString(row["parent_kwd"]),
 	}
 	if t := common.FirstEngineString(row["type_kwd"]); t != "" {
 		if t == "nav_cluster" {

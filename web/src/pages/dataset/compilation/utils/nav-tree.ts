@@ -14,8 +14,8 @@ import trim from 'lodash/trim';
 
 export type NavEntityClickHandler = (
   docNode: DatasetNavNode,
-  name: string,
-  description: string,
+  entity: IStructureGraphEntity,
+  template: IStructureGraphTemplate,
 ) => void;
 
 type BuildNavTreeDataOptions = {
@@ -34,10 +34,6 @@ type BuildNavTreeDataOptions = {
   loadingPlaceholder: string;
   errorPlaceholder: string;
 };
-
-function getEntityDescription(entity: IStructureGraphEntity): string {
-  return entity.description ?? entity.discription ?? '';
-}
 
 // Kinds without a tree-shaped relation adapter fall back to a flat list.
 function buildFlatEntityItems(
@@ -153,7 +149,10 @@ function pruneToMatchedRows(
 function buildStructureTreeData(
   templates: IStructureGraphTemplate[],
   idPrefix: string,
-  onEntityClick?: (entity: IStructureGraphEntity) => void,
+  onEntityClick: (
+    entity: IStructureGraphEntity,
+    template: IStructureGraphTemplate,
+  ) => void,
   hitNames?: ReadonlySet<string>,
 ): TreeDataItem[] {
   return templates.flatMap((template) => {
@@ -166,7 +165,7 @@ function buildStructureTreeData(
       buildTemplateChildren(template),
       entityById,
       `${idPrefix}/${template.template_id}`,
-      onEntityClick,
+      (entity) => onEntityClick(entity, template),
       hitNames,
     );
   });
@@ -289,12 +288,7 @@ function mountDocumentStructure(
   const built = buildStructureTreeData(
     templates,
     id,
-    (entity) =>
-      options.onEntityClick?.(
-        node,
-        getEntityDisplayName(entity),
-        getEntityDescription(entity),
-      ),
+    (entity, template) => options.onEntityClick?.(node, entity, template),
     hitNames,
   );
   // Unresolvable names (the chapter rows the search read are titled differently

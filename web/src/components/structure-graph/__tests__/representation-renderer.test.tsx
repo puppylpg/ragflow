@@ -35,6 +35,18 @@ const Template = {
 };
 
 describe('KnowledgeGraph styling scope', () => {
+  it('forwards a selected graph entity even when it has no original text anchors', () => {
+    const onNodeClick = jest.fn();
+    render(
+      <RepresentationRenderer template={Template} onNodeClick={onNodeClick} />,
+    );
+    const graph = mockGraphRender.mock.calls.at(-1)![0];
+    graph.onNodeClick(graph.data.entities[0]);
+    expect(onNodeClick).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'Ada', name: 'Ada' }),
+    );
+  });
+
   it('keeps graph data and style callbacks stable when the highlighted node changes', () => {
     const { rerender } = render(<RepresentationRenderer template={Template} />);
     const initial = mockGraphRender.mock.calls.at(-1)![0];

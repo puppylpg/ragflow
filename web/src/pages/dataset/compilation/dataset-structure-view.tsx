@@ -1,10 +1,19 @@
+import {
+  CompiledChunkSheet,
+  type CompiledSelection,
+} from '@/components/compiled-chunk-sheet';
 import { type SelectWithSearchFlagOptionType } from '@/components/originui/select-with-search';
+import { CompiledChunkButton } from '@/components/structure-graph/compiled-chunk-button';
+import { compiledSelection } from '@/components/structure-graph/compiled-selection';
 import { KnowledgeGraphView } from '@/components/structure-graph/knowledge-graph-view';
 import {
   findEntityDisplayNameByKeyword,
   getEntityDisplayName,
 } from '@/components/structure-graph/adapters';
-import { RepresentationRenderer } from '@/components/structure-graph/representation-renderer';
+import {
+  type ClickableNode,
+  RepresentationRenderer,
+} from '@/components/structure-graph/representation-renderer';
 import {
   useGenerateStatus,
   useTraceRunData,
@@ -38,8 +47,23 @@ export function DatasetStructureView({
   const knowledgeBaseId = useKnowledgeBaseId();
   const [graphKeywords, setGraphKeywords] = useState('');
   const [selectedNodeId, setSelectedNodeId] = useState('');
+  const [selection, setSelection] = useState<CompiledSelection | null>(null);
   const { data, loading } = useFetchDatasetStructureGraph(kind, graphKeywords);
   const template = data?.templates?.[0];
+  const handleNodeClick = useCallback(
+    (node: ClickableNode) => {
+      if (!template) return;
+      const entity = template.entities.find(
+        (item) => (item.id ?? item.name) === node.id,
+      );
+      setSelection(compiledSelection(template, entity));
+      if (kind === ViewMode.Graph && entity) {
+        setSelectedNodeId(getEntityDisplayName(entity));
+      }
+    },
+    [template, kind],
+  );
+  const handleClose = useCallback(() => setSelection(null), []);
 
   const generateType = ViewModeGenerateTypeMap[kind];
   const { data: structureRunData } = useTraceRunData(generateType);
@@ -68,13 +92,20 @@ export function DatasetStructureView({
 
   // Only refill the select when the selected entity is still in the current
   // graph data, to avoid showing raw text with no matching option
-  const selectedEntityName =
-    selectedNodeId &&
-    (template?.entities ?? []).some(
-      (entity) => getEntityDisplayName(entity) === selectedNodeId,
-    )
-      ? selectedNodeId
-      : '';
+  const selectedEntity = useMemo(
+    () =>
+      selectedNodeId
+        ? template?.entities.find(
+            (entity) => getEntityDisplayName(entity) === selectedNodeId,
+          )
+        : undefined,
+    [template, selectedNodeId],
+  );
+  const selectedEntityName = selectedEntity ? selectedNodeId : '';
+  const inspection = useMemo(
+    () => (template ? compiledSelection(template, selectedEntity) : null),
+    [template, selectedEntity],
+  );
 
   const handleSelectEntity = useCallback((name: string) => {
     // Picking an option behaves like an Enter search: refetch the server-side
@@ -131,18 +162,33 @@ export function DatasetStructureView({
             returnedEntities={data?.returned_entities}
             onSelectEntity={handleSelectEntity}
             onSearch={handleNoMatchEnter}
+            onNodeClick={handleNodeClick}
+            toolbarAction={
+              inspection && (
+                <CompiledChunkButton
+                  datasetId={knowledgeBaseId}
+                  selection={inspection}
+                />
+              )
+            }
           />
         ) : (
           <>
             <div className="flex justify-between gap-4 px-4 pt-4" />
             <RepresentationRenderer
               template={template}
+              onNodeClick={handleNodeClick}
               highlightNodeId={selectedEntityName || null}
               totalEntities={data?.total_entities}
               returnedEntities={data?.returned_entities}
             />
           </>
         )}
+        <CompiledChunkSheet
+          datasetId={knowledgeBaseId}
+          selection={selection}
+          onClose={handleClose}
+        />
       </div>
     </CompilationViewLayout>
   );

@@ -15,6 +15,7 @@
  */
 
 import { ProcessingType } from '@/constants/knowledge';
+import type { CompiledChunkDetail } from '@/interfaces/database/compiled-chunk';
 import { IRenameTag } from '@/interfaces/database/dataset';
 import { IngestionProgressResponse } from '@/interfaces/database/ingestion';
 import {
@@ -394,6 +395,11 @@ export const traceIndex = (datasetId: string, indexType: string) =>
 // service-layer proxy (registerNextServer -> next-request) like the rest of the
 // *-service.ts HTTP proxies.
 const compilationStatusProxy = registerNextServer({
+  getCompiledChunk: {
+    url: ({ datasetId, chunkId }: { datasetId: string; chunkId: string }) =>
+      api.compiledChunk(datasetId, chunkId),
+    method: 'get',
+  },
   getDatasetCompilationStatus: {
     url: ({ datasetId }: { datasetId: string }) =>
       api.compilationStatus(datasetId),
@@ -593,6 +599,22 @@ export const getArtifactGraph = (
   datasetId: string,
   params?: IFetchArtifactGraphRequestParams,
 ) => request.get(api.getArtifactGraph(datasetId), { params });
+
+export async function getCompiledChunk(
+  datasetId: string,
+  chunkId: string,
+  offset: number,
+  limit: number,
+): Promise<CompiledChunkDetail> {
+  const { data } = await compilationStatusProxy.getCompiledChunk(
+    { datasetId, chunkId, params: { offset, limit } },
+    true,
+  );
+  if (data?.code !== 0 || data.data?.chunk?.id !== chunkId) {
+    throw new Error('Compiled chunk unavailable');
+  }
+  return data.data;
+}
 
 export const getArtifactsAlteration = (datasetId: string, kind: string) =>
   request.get(api.artifactsAlteration(datasetId), { params: { kind } });

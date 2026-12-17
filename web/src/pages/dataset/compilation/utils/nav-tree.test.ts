@@ -302,13 +302,16 @@ describe('buildNavTreeData (search mode)', () => {
     expect(data[0].children?.[0].highlighted).toBe(true);
     expect(data[0].children?.[0].children?.[0].highlighted).toBeUndefined();
     expect(data[0].onExpand).toEqual(expect.any(Function));
-    // Clicking an entity reports its document, display name and description —
-    // the same payload the non-search tree sends.
+    // The right-hand panel needs the stored entity and its template's edges.
     data[0].children?.[0].onClick?.();
     expect(onEntityClick).toHaveBeenCalledWith(
       expect.objectContaining({ doc_id: 'd1' }),
-      '刘备',
-      '蜀汉开国皇帝',
+      expect.objectContaining({
+        id: 'e1',
+        name: '刘备',
+        description: '蜀汉开国皇帝',
+      }),
+      expect.objectContaining({ template_id: 't1' }),
     );
   });
 
