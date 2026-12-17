@@ -1,0 +1,31 @@
+web/src/components/compiled-chunk-sheet/index.tsx
+  s_56d5bb8d122c6e::t_b39c0a4afcae8e 96,221-228,238
+internal/service/datasetartifact/service_topic_test.go
+  s_56d5bb8d122c6e::t_44c1fc5f4402cb 8,15-34
+web/src/locales/zh.ts
+  s_56d5bb8d122c6e::t_268058c8f63880 2410
+web/src/pages/dataset/compilation/dataset-structure-view.tsx
+  s_56d5bb8d122c6e::t_f79675585810d6 31,51,65,69,195,217
+web/src/locales/en.ts
+  s_56d5bb8d122c6e::t_8ddb4ede93daed 2847
+internal/service/datasetartifact/service.go
+  s_56d5bb8d122c6e::t_9e59f68447bd89 1172-1174,1176
+web/src/pages/dataset/compilation/dataset-structure-view.test.tsx
+  s_56d5bb8d122c6e::t_a73d44d34f4b28 7-9,11-12,14-17,91-95
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8-2612161902.154",
+  "base_commit_sha": "3ea09fd310fb1eaa178ee99e05a2fa16d41a8112",
+  "prompts": {},
+  "sessions": {
+    "s_56d5bb8d122c6e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27f70-fc4d-7241-9501-4dd416061a18",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "puppylpg <shininglhb@163.com>"
+    }
+  }
+}
